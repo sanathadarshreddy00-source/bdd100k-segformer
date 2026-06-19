@@ -1,0 +1,91 @@
+# ============================================================
+# EXPERIMENT METADATA
+# ============================================================
+experiment:
+  name: "segformer_b2_bdd100k_baseline"
+  description: "SegFormer-B2 baseline for BDD100K semantic segmentation"
+  author: "Sanath Adarsh Reddy"
+  date: "2026-03-09"
+
+# ============================================================
+# REPRODUCIBILITY
+# ============================================================
+seed: 42
+deterministic: true
+
+# ============================================================
+# MODEL
+# ============================================================
+model:
+  architecture: "segformer"
+  # Experiment knob: swap to "nvidia/segformer-b2-finetuned-cityscapes-1024-1024"
+  # for the Cityscapes transfer learning run
+  backbone: "nvidia/mit-b2"
+  num_classes: 19
+  pretrained: true
+  ignore_index: 255
+
+# ============================================================
+# DATASET
+# ============================================================
+data:
+  dataset: "bdd100k"           # Resolved to configs/bdd100k.yaml by loader
+  image_size: [384, 384]
+  workers: 0
+  cache: false
+
+# ============================================================
+# TRAINING
+# ============================================================
+training:
+  epochs: 80
+  batch_size: 2
+  device: 0
+
+# ============================================================
+# OPTIMIZER
+# ============================================================
+optimizer:
+  name: "AdamW"
+  lr: 6.0e-5
+  weight_decay: 0.01
+  backbone_lr_multiplier: 0.1   # Slower LR for pretrained backbone
+
+# ============================================================
+# SCHEDULER
+# ============================================================
+scheduler:
+  name: "poly"                  # Options: poly | cosine | onecycle
+  power: 0.9
+  min_lr: 1.0e-6
+
+# ============================================================
+# LOSS
+# ============================================================
+loss:
+  name: "cross_entropy"         # Options: cross_entropy | dicefocal
+  use_class_weights: true       # Computed by tools/generate_class_weights.py
+
+# ============================================================
+# AUGMENTATION
+# ============================================================
+augmentation:
+  random_crop: [512, 512]
+  random_horizontal_flip: 0.5
+  color_jitter: true
+  normalize: true               # ImageNet mean/std
+
+# ============================================================
+# TRAINING PERFORMANCE
+# ============================================================
+amp: true
+grad_clip: 1.0
+save_best_metric: "miou"
+
+# ============================================================
+# LOGGING
+# ============================================================
+logging:
+  use_wandb: true
+  project_name: "bdd100k-segformer"
+  tensorboard: true

@@ -1,0 +1,18 @@
+data:
+  root:          bdd100k_seg/bdd100k/seg
+  images_train:  bdd100k_seg/bdd100k/seg/images/train
+  images_val:    bdd100k_seg/bdd100k/seg/images/val
+  images_test:   bdd100k_seg/bdd100k/seg/images/test
+  masks_train:   bdd100k_seg/bdd100k/seg/labels/train
+  masks_val:     bdd100k_seg/bdd100k/seg/labels/val
+  splits:        splits
+
+outputs:
+  runs_project:   runs/segment
+  predictions:    runs/segment/predictions
+  videos:         runs/segment/videos
+  eda:            runs/segment/eda
+  visualizations: runs/segment/visualizations
+
+logging:
+  logs: logs

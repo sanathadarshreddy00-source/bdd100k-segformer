@@ -1,0 +1,45 @@
+# Raw datasets — large, not version-controlled
+bdd100k/
+bdd100k_labels_release/
+bdd100k_seg/
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+
+# Experiment outputs
+runs/segment/*/weights/
+runs/segment/*/predictions/
+runs/segment/*/tensorboard/
+runs/segment/*/wandb/
+
+# Directory records (full version is too large)
+DIRECTORY_RECORD_FULL.txt
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Conda / env
+env/
+.venv/
+*.egg-info/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/settings.json
+.idea/
+
+# Logs
+logs/
+*.log
