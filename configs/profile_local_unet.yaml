@@ -1,0 +1,26 @@
+# ============================================================
+# LOCAL TRAINING PROFILE — UNet + ResNet18, RTX 3060 Laptop
+# ============================================================
+# Overrides experiment_config.yaml for stable local training.
+# Usage:
+#   python scripts/04_train.py --model unet --profile configs/profile_local_unet.yaml
+
+model:
+  architecture: "unet"
+  encoder:      "resnet18"       # ResNet-18 ImageNet backbone
+  backbone:     ~                # not used by UNet
+  num_classes:  19
+  pretrained:   true
+  ignore_index: 255
+
+data:
+  image_size: [256, 256]         # reduced to avoid VRAM/TDR issues
+  workers:    0                  # Windows multiprocessing stability
+  decode_reduction: 2            # decode JPEGs at half resolution to reduce RAM spikes
+  cache:      false
+
+training:
+  batch_size: 2
+  epochs:     80
+
+amp: false                       # disabled — sustained GPU load causes TDR on laptop

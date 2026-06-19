@@ -1,0 +1,29 @@
+# ============================================================
+# COLAB TRAINING PROFILE — SegFormer-B2, T4 GPU
+# ============================================================
+# Overrides experiment_config.yaml for Google Colab environment.
+# Usage:
+#   python scripts/04_train.py --model segformer --profile configs/profile_colab_segformer.yaml
+
+model:
+  architecture: "segformer"
+  backbone:     "nvidia/mit-b2"
+  num_classes:  19
+  pretrained:   true
+  ignore_index: 255
+
+data:
+  image_size: [512, 512]         # full resolution on T4
+  workers:    2                  # Linux DataLoader workers are stable
+  cache:      false
+
+training:
+  batch_size: 4                  # safe for T4 15 GB VRAM with AMP; try 8 if stable
+  epochs:     80                 # full run; use --epochs 3 for a smoke test
+
+amp: true                        # fp16 mixed precision — stable on Linux/CUDA
+
+logging:
+  use_wandb:    true
+  project_name: "bdd100k-segformer"
+  tensorboard:  true
