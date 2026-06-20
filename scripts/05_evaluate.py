@@ -58,19 +58,14 @@ def save_iou_bar_chart(class_names, iou_per_class, palette, out_path: Path):
     plt.close()
 
 
-def save_confusion_matrix(all_preds, all_targets, num_classes, class_names, out_path: Path):
-    import matplotlib.pyplot as plt
+def save_confusion_matrix(conf_mat_tensor, class_names, out_path: Path):
+    cm = conf_mat_tensor.numpy().astype(np.float64)
 
-    cm    = np.zeros((num_classes, num_classes), dtype=np.int64)
-    valid = all_targets != 255
-
-    for pred, gt in zip(all_preds[valid].numpy(), all_targets[valid].numpy()):
-        cm[gt, pred] += 1
-
-    # Normalise row-wise
+    # Normalise row-wise (recall per class)
     row_sums = cm.sum(axis=1, keepdims=True)
-    cm_norm  = np.divide(cm, row_sums, where=row_sums > 0, out=np.zeros_like(cm, dtype=float))
+    cm_norm  = np.divide(cm, row_sums, where=row_sums > 0, out=np.zeros_like(cm))
 
+    num_classes = len(class_names)
     fig, ax = plt.subplots(figsize=(14, 12))
     im = ax.imshow(cm_norm, cmap="Blues", vmin=0, vmax=1)
     plt.colorbar(im, ax=ax)
@@ -139,6 +134,7 @@ def main(args):
     miou          = results["miou"]
     pixel_acc     = results["pixel_acc"]
     iou_per_class = results["iou_per_class"]
+    conf_mat      = results["conf_mat"]
 
     # ── Print results ─────────────────────────────────────────────────────────
     print_per_class_table(class_names, iou_per_class)
@@ -165,6 +161,10 @@ def main(args):
     # per-class IoU bar chart
     save_iou_bar_chart(class_names, iou_per_class, palette, eval_dir / f"iou_per_class{tta_tag}.png")
     print(f"  Saved: {eval_dir / f'iou_per_class{tta_tag}.png'}")
+
+    # confusion matrix heatmap
+    save_confusion_matrix(conf_mat, class_names, eval_dir / f"confusion_matrix{tta_tag}.png")
+    print(f"  Saved: {eval_dir / f'confusion_matrix{tta_tag}.png'}")
 
     print("\n" + "=" * 65)
     print(f"Evaluation complete.  mIoU = {miou*100:.2f}%")
