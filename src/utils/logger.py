@@ -10,12 +10,6 @@ from pathlib import Path
 import numpy as np
 
 try:
-    from torch.utils.tensorboard import SummaryWriter
-    TB_AVAILABLE = True
-except ImportError:
-    TB_AVAILABLE = False
-
-try:
     import wandb
     WANDB_AVAILABLE = True
 except ImportError:
@@ -35,14 +29,19 @@ class SegLogger:
         log_cfg       = cfg.get("logging", {})
 
         self.use_wandb = log_cfg.get("use_wandb", False) and WANDB_AVAILABLE
-        self.use_tb    = log_cfg.get("tensorboard", True) and TB_AVAILABLE
 
-        # TensorBoard
+        # TensorBoard — import lazily so TF is never loaded when tensorboard=false
         self.writer = None
-        if self.use_tb:
-            tb_dir = self.run_dir / "tensorboard"
-            tb_dir.mkdir(parents=True, exist_ok=True)
-            self.writer = SummaryWriter(log_dir=str(tb_dir))
+        self.use_tb = False
+        if log_cfg.get("tensorboard", True):
+            try:
+                from torch.utils.tensorboard import SummaryWriter
+                self.use_tb = True
+                tb_dir = self.run_dir / "tensorboard"
+                tb_dir.mkdir(parents=True, exist_ok=True)
+                self.writer = SummaryWriter(log_dir=str(tb_dir))
+            except ImportError:
+                pass
 
         # W&B
         if self.use_wandb:
@@ -53,7 +52,7 @@ class SegLogger:
                 dir=str(self.run_dir),
             )
         elif log_cfg.get("use_wandb", False) and not WANDB_AVAILABLE:
-            print("Warning: use_wandb=true but wandb is not installed. Falling back to TensorBoard only.")
+            print("Warning: use_wandb=true but wandb is not installed.")
 
     def log_scalars(self, metrics: dict, step: int):
         """Log scalar metrics dict at given global step."""

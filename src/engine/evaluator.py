@@ -8,7 +8,7 @@ import torch
 import torch.nn.functional as F
 from tqdm import tqdm
 
-from src.utils.metrics import compute_miou, compute_pixel_accuracy
+from src.utils.metrics import make_confusion_matrix, update_confusion_matrix, metrics_from_confusion_matrix
 from src.models.segformer import segformer_forward
 
 
@@ -71,8 +71,7 @@ def evaluate(model, loader, device: str, num_classes: int, use_tta: bool = False
         dict: miou (float), pixel_acc (float), iou_per_class (numpy [num_classes])
     """
     model.eval()
-    all_preds_list  = []
-    all_target_list = []
+    conf_mat = make_confusion_matrix(num_classes)
 
     desc = "Evaluating (TTA)" if use_tta else "Evaluating"
     for batch in tqdm(loader, desc=desc):
@@ -80,7 +79,6 @@ def evaluate(model, loader, device: str, num_classes: int, use_tta: bool = False
         masks  = batch["mask"]
 
         if use_tta:
-            # Process one image at a time for TTA
             batch_preds = []
             for i in range(images.shape[0]):
                 probs = _tta_predict(model, images[i:i+1])
@@ -90,17 +88,13 @@ def evaluate(model, loader, device: str, num_classes: int, use_tta: bool = False
             logits = segformer_forward(model, images, tuple(masks.shape[-2:]))
             preds  = logits.argmax(dim=1).cpu()
 
-        all_preds_list.append(preds)
-        all_target_list.append(masks)
+        update_confusion_matrix(conf_mat, preds, masks, num_classes)
 
-    all_preds   = torch.cat(all_preds_list)
-    all_targets = torch.cat(all_target_list)
-
-    miou, iou_per_class = compute_miou(all_preds, all_targets, num_classes)
-    pixel_acc           = compute_pixel_accuracy(all_preds, all_targets)
+    miou, iou_per_class, pixel_acc = metrics_from_confusion_matrix(conf_mat, num_classes)
 
     return {
         "miou":          miou,
         "pixel_acc":     pixel_acc,
         "iou_per_class": iou_per_class,
+        "conf_mat":      conf_mat,
     }

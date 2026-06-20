@@ -109,9 +109,10 @@ def main(args):
     weights_dir  = run_dir / "weights"
     paths.ensure_dirs(run_dir, weights_dir, paths.LOGS)
 
-    # Save config snapshot for this run
-    shutil.copy(cfg_path, run_dir / "experiment_config.yaml")
-    shutil.copy(paths.PROJECT_ROOT / "configs" / "paths.yaml",    run_dir / "paths.yaml")
+    # Save the effective (merged) config snapshot so the run is reproducible
+    with open(run_dir / "experiment_config.yaml", "w", encoding="utf-8") as f:
+        yaml.dump(cfg, f, default_flow_style=False, allow_unicode=True)
+    shutil.copy(paths.PROJECT_ROOT / "configs" / "paths.yaml", run_dir / "paths.yaml")
     print(f"\n  Run dir  : {run_dir}")
 
     # ── Logger ────────────────────────────────────────────────────────────────
@@ -137,20 +138,26 @@ def main(args):
         decode_reduction = decode_reduction,
     )
 
+    n_workers   = cfg["data"]["workers"]
+    pin         = torch.cuda.is_available()
+    persist     = n_workers > 0
+
     train_loader = DataLoader(
         train_ds,
-        batch_size  = cfg["training"]["batch_size"],
-        shuffle     = True,
-        num_workers = cfg["data"]["workers"],
-        pin_memory  = False,
-        drop_last   = True,
+        batch_size         = cfg["training"]["batch_size"],
+        shuffle            = True,
+        num_workers        = n_workers,
+        pin_memory         = pin,
+        persistent_workers = persist,
+        drop_last          = True,
     )
     val_loader = DataLoader(
         val_ds,
-        batch_size  = cfg["training"]["batch_size"],
-        shuffle     = False,
-        num_workers = cfg["data"]["workers"],
-        pin_memory  = False,
+        batch_size         = cfg["training"]["batch_size"],
+        shuffle            = False,
+        num_workers        = n_workers,
+        pin_memory         = pin,
+        persistent_workers = persist,
     )
 
     print(f"\n  Train samples : {len(train_ds)}")
