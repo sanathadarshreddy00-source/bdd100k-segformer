@@ -26,4 +26,4 @@ amp: true                        # fp16 mixed precision — stable on Linux/CUDA
 logging:
   use_wandb:    true
   project_name: "bdd100k-segformer"
-  tensorboard:  true
+  tensorboard:  false   # TF import in Colab OOMs the GPU alongside PyTorch; use W&B only
