@@ -12,7 +12,7 @@ import torch.nn as nn
 from torch.amp import GradScaler, autocast
 from tqdm import tqdm
 
-from src.utils.metrics import compute_miou, compute_pixel_accuracy
+from src.utils.metrics import make_confusion_matrix, update_confusion_matrix, metrics_from_confusion_matrix
 
 
 # ─────────────────────────────────────────────
@@ -140,9 +140,8 @@ def train_one_epoch(
         dict with keys: loss, miou, pixel_acc
     """
     model.train()
-    total_loss      = 0.0
-    all_preds_list  = []
-    all_target_list = []
+    total_loss = 0.0
+    conf_mat   = make_confusion_matrix(num_classes)
 
     pbar = tqdm(loader, desc=f"Epoch {epoch:03d} [train]", leave=False)
     for batch in pbar:
@@ -172,14 +171,10 @@ def train_one_epoch(
         scheduler.step()
 
         total_loss += loss.item()
-        all_preds_list.append(logits.argmax(dim=1).detach().cpu())
-        all_target_list.append(masks.detach().cpu())
+        update_confusion_matrix(conf_mat, logits.argmax(dim=1).detach().cpu(), masks.detach().cpu(), num_classes)
         pbar.set_postfix(loss=f"{loss.item():.4f}")
 
-    all_preds   = torch.cat(all_preds_list)
-    all_targets = torch.cat(all_target_list)
-    miou, _     = compute_miou(all_preds, all_targets, num_classes)
-    pixel_acc   = compute_pixel_accuracy(all_preds, all_targets)
+    miou, _, pixel_acc = metrics_from_confusion_matrix(conf_mat, num_classes)
 
     return {
         "loss":      total_loss / len(loader),
@@ -200,9 +195,8 @@ def validate(model, loader, loss_fn, device: str, num_classes: int) -> dict:
         dict with keys: loss, miou, pixel_acc, iou_per_class
     """
     model.eval()
-    total_loss      = 0.0
-    all_preds_list  = []
-    all_target_list = []
+    total_loss = 0.0
+    conf_mat   = make_confusion_matrix(num_classes)
 
     for batch in tqdm(loader, desc="Val", leave=False):
         images = batch["image"].to(device)
@@ -211,13 +205,9 @@ def validate(model, loader, loss_fn, device: str, num_classes: int) -> dict:
         logits     = model(images)
         total_loss += loss_fn(logits, masks).item()
 
-        all_preds_list.append(logits.argmax(dim=1).cpu())
-        all_target_list.append(masks.cpu())
+        update_confusion_matrix(conf_mat, logits.argmax(dim=1).cpu(), masks.cpu(), num_classes)
 
-    all_preds   = torch.cat(all_preds_list)
-    all_targets = torch.cat(all_target_list)
-    miou, iou_per_class = compute_miou(all_preds, all_targets, num_classes)
-    pixel_acc           = compute_pixel_accuracy(all_preds, all_targets)
+    miou, iou_per_class, pixel_acc = metrics_from_confusion_matrix(conf_mat, num_classes)
 
     return {
         "loss":          total_loss / len(loader),
