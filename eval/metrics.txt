@@ -1,0 +1,24 @@
+mIoU:           54.7036%
+Pixel Accuracy: 91.3071%
+
+Class                  IoU
+--------------------------
+road              93.4044%
+sidewalk          61.1500%
+building          81.6695%
+wall              43.7901%
+fence             50.5036%
+pole              32.2172%
+traffic light     34.2701%
+traffic sign      35.5072%
+vegetation        84.0934%
+terrain           48.8698%
+sky               94.5450%
+person            43.6018%
+rider             33.4598%
+car               88.4036%
+truck             54.8527%
+bus               76.5137%
+train              0.0000%
+motorcycle        41.0395%
+bicycle           41.4778%

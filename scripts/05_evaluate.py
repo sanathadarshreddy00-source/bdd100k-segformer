@@ -117,7 +117,8 @@ def main(args):
         split_file = paths.SPLITS / "val.txt",
         transform  = get_val_transforms(image_size),
     )
-    val_loader = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=2)
+    n_workers  = cfg["data"].get("workers", 0)
+    val_loader = DataLoader(val_ds, batch_size=1, shuffle=False, num_workers=n_workers)
 
     # ── Model ─────────────────────────────────────────────────────────────────
     model = build_segformer(
