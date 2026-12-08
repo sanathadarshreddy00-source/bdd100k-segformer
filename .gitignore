@@ -46,3 +46,6 @@ Thumbs.db
 # Logs
 logs/
 *.log
+
+# Local visualization outputs
+visualizations/
