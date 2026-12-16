@@ -1,77 +1,85 @@
-"""Tests for segmentation metrics — no GPU required."""
-import sys
-from pathlib import Path
+"""Unit tests for NumPy confusion-matrix segmentation metrics."""
+from __future__ import annotations
 
 import numpy as np
-import torch
-import pytest
 
-sys.path.insert(0, str(Path(__file__).parent.parent))
+from bdd100k_perception.eval.metrics import (
+    make_confusion_matrix,
+    metrics_from_confusion_matrix,
+    update_confusion_matrix,
+)
 
-from src.utils.metrics import compute_iou_per_class, compute_miou, compute_pixel_accuracy
-
-NUM_CLASSES   = 19
-IGNORE_INDEX  = 255
+NUM_CLASSES = 19
+IGNORE_INDEX = 255
 
 
 def test_perfect_prediction():
-    """Perfect prediction → mIoU = 1.0, pixel_acc = 1.0."""
-    targets = torch.randint(0, NUM_CLASSES, (2, 64, 64))
-    preds   = targets.clone()
+    rng = np.random.default_rng(42)
+    targets = rng.integers(0, NUM_CLASSES, size=(2, 32, 32), dtype=np.int64)
+    preds = targets.copy()
 
-    miou, iou_pc = compute_miou(preds, targets, NUM_CLASSES, IGNORE_INDEX)
-    acc          = compute_pixel_accuracy(preds, targets, IGNORE_INDEX)
+    cm = make_confusion_matrix(NUM_CLASSES)
+    update_confusion_matrix(cm, preds, targets, NUM_CLASSES, IGNORE_INDEX)
+    res = metrics_from_confusion_matrix(cm)
 
-    assert abs(miou - 1.0) < 1e-6, f"Expected mIoU=1.0, got {miou}"
-    assert abs(acc  - 1.0) < 1e-6, f"Expected acc=1.0,  got {acc}"
+    assert abs(res["miou"] - 1.0) < 1e-12
+    assert abs(res["pixel_acc"] - 1.0) < 1e-12
+    assert abs(res["mean_acc"] - 1.0) < 1e-12
 
 
 def test_all_wrong_prediction():
-    """All pixels predicted as wrong class → mIoU ≈ 0."""
-    targets = torch.zeros(2, 64, 64, dtype=torch.long)      # all class 0
-    preds   = torch.ones(2, 64, 64, dtype=torch.long)       # all class 1
+    targets = np.zeros((2, 32, 32), dtype=np.int64)
+    preds = np.ones((2, 32, 32), dtype=np.int64)
 
-    miou, _ = compute_miou(preds, targets, NUM_CLASSES, IGNORE_INDEX)
-    assert miou < 0.01, f"Expected mIoU≈0, got {miou}"
+    cm = make_confusion_matrix(NUM_CLASSES)
+    update_confusion_matrix(cm, preds, targets, NUM_CLASSES, IGNORE_INDEX)
+    res = metrics_from_confusion_matrix(cm)
+
+    assert res["miou"] == 0.0
+    assert res["pixel_acc"] == 0.0
 
 
 def test_ignore_index_excluded():
-    """Void pixels (255) must not affect metric computation."""
-    targets    = torch.full((2, 64, 64), IGNORE_INDEX, dtype=torch.long)
-    preds      = torch.zeros(2, 64, 64, dtype=torch.long)
+    targets = np.full((2, 32, 32), IGNORE_INDEX, dtype=np.int64)
+    preds = np.zeros((2, 32, 32), dtype=np.int64)
 
-    acc = compute_pixel_accuracy(preds, targets, IGNORE_INDEX)
-    assert acc == 0.0, f"Expected acc=0.0 when all pixels are void, got {acc}"
+    cm = make_confusion_matrix(NUM_CLASSES)
+    update_confusion_matrix(cm, preds, targets, NUM_CLASSES, IGNORE_INDEX)
+    res = metrics_from_confusion_matrix(cm)
 
-
-def test_iou_per_class_nan_for_absent_classes():
-    """Classes absent from both pred and target should be NaN (not 0)."""
-    targets = torch.zeros(1, 32, 32, dtype=torch.long)   # only class 0
-    preds   = torch.zeros(1, 32, 32, dtype=torch.long)   # only class 0
-
-    iou_pc = compute_iou_per_class(preds, targets, NUM_CLASSES, IGNORE_INDEX)
-    # Class 0 present → should not be NaN
-    assert not np.isnan(iou_pc[0]), "Class 0 is present and should have a valid IoU"
-    # Classes 1-18 absent → should be NaN
-    for cls in range(1, NUM_CLASSES):
-        assert np.isnan(iou_pc[cls]), f"Class {cls} is absent and should be NaN"
+    assert res["pixel_acc"] == 0.0
+    assert np.isnan(res["miou"])
+    assert np.all(np.isnan(res["iou_per_class"]))
 
 
-def test_miou_ignores_nan():
-    """compute_miou should use nanmean — absent classes don't drag down the score."""
-    targets = torch.zeros(1, 32, 32, dtype=torch.long)   # only class 0 present
-    preds   = targets.clone()
+def test_absent_classes_are_nan_and_excluded_from_mean():
+    targets = np.zeros((1, 16, 16), dtype=np.int64)
+    preds = np.zeros((1, 16, 16), dtype=np.int64)
 
-    miou, iou_pc = compute_miou(preds, targets, NUM_CLASSES, IGNORE_INDEX)
-    assert abs(iou_pc[0] - 1.0) < 1e-6, "Present class should have IoU=1.0"
-    assert abs(miou - 1.0) < 1e-6,      "Mean over 1 valid class should be 1.0"
+    cm = make_confusion_matrix(NUM_CLASSES)
+    update_confusion_matrix(cm, preds, targets, NUM_CLASSES, IGNORE_INDEX)
+    res = metrics_from_confusion_matrix(cm)
+
+    assert abs(res["iou_per_class"][0] - 1.0) < 1e-12
+    assert np.all(np.isnan(res["iou_per_class"][1:]))
+    assert abs(res["miou"] - 1.0) < 1e-12
 
 
-def test_pixel_accuracy_partial():
-    """Half correct prediction → pixel_acc = 0.5."""
-    targets = torch.zeros(1, 100, 1, dtype=torch.long)   # all class 0
-    preds   = torch.zeros(1, 100, 1, dtype=torch.long)
-    preds[0, 50:, 0] = 1                                 # 50 wrong
+def test_incremental_batches_match_full_batch():
+    rng = np.random.default_rng(7)
+    targets = rng.integers(0, NUM_CLASSES, size=(4, 24, 24), dtype=np.int64)
+    targets[:, :4, :] = IGNORE_INDEX
+    preds = rng.integers(0, NUM_CLASSES, size=(4, 24, 24), dtype=np.int64)
 
-    acc = compute_pixel_accuracy(preds, targets, IGNORE_INDEX)
-    assert abs(acc - 0.5) < 1e-6, f"Expected 0.5, got {acc}"
+    cm_full = make_confusion_matrix(NUM_CLASSES)
+    update_confusion_matrix(cm_full, preds, targets, NUM_CLASSES, IGNORE_INDEX)
+
+    cm_inc = make_confusion_matrix(NUM_CLASSES)
+    for i in range(4):
+        update_confusion_matrix(cm_inc, preds[i : i + 1], targets[i : i + 1], NUM_CLASSES, IGNORE_INDEX)
+
+    np.testing.assert_array_equal(cm_inc, cm_full)
+    res_full = metrics_from_confusion_matrix(cm_full)
+    res_inc = metrics_from_confusion_matrix(cm_inc)
+    assert abs(res_full["miou"] - res_inc["miou"]) < 1e-12
+    assert abs(res_full["pixel_acc"] - res_inc["pixel_acc"]) < 1e-12

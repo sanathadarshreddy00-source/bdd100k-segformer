@@ -1,156 +1,72 @@
-# BDD100K Semantic Segmentation — SegFormer
+# BDD100K Multi-Task Driving Perception
 
-Config-driven semantic segmentation on the BDD100K driving dataset using **SegFormer-B2**.
+Revamped multi-task perception, post-training robustness, and deployment-focused codebase built on the full **BDD100K** dataset (`100K` + `10K` segmentation) on disk.
 
-**19 classes** · **7,000 / 1,000 / 2,000** official train/val/test · **512×512** · developed on **RTX 3060**, trained on **Google Colab T4**
-
----
-
-## Summary
-
-This project is an end-to-end segmentation pipeline: dataset verification, class-weight generation, training, evaluation (optional TTA), prediction visualization, and video inference. The training/eval stack is custom PyTorch + Hugging Face Transformers (not Ultralytics).
-
-Local RTX 3060 was used to build and smoke-test the pipeline. Full SegFormer-B2 training at 512×512 was too resource-hungry for a reliable laptop run, so the **80-epoch baseline was offloaded to Google Colab (T4)** via `notebooks/bdd100k_colab_training.ipynb` and `configs/profile_colab_segformer.yaml`.
+> **Legacy baseline:** The original single-task SegFormer-B2 semantic segmentation pipeline (**54.70% val mIoU**, **91.31% pixel accuracy** across 19 classes) is preserved on git tag [`v1-legacy-segformer`](../../releases/tag/v1-legacy-segformer).
 
 ---
 
-## Measured results
+## Why BDD100K (All 4 Static-Frame Tasks + Domain Shifts)
 
-SegFormer-B2 baseline, 80 epochs, official BDD100K val set (`eval/metrics.txt`):
+BDD100K was designed for heterogeneous driving perception under real-world domain shifts (`timeofday`, `weather`, `scene`):
 
-| Metric | Value |
-|---|---:|
-| **mIoU** | **54.70%** |
-| **Pixel accuracy** | **91.31%** |
+1. **2D Object Detection** (`100K`, `box2d`): 10 traffic classes + `occluded`, `truncated`, and `trafficLightColor` (`red` / `yellow` / `green` / `none`).
+2. **Drivable Area Segmentation** (`100K`, `poly2d` Bezier polygons): `direct` (ego lane) vs. `alternative` (adjacent lanes).
+3. **Lane Marking Detection** (`100K`, `poly2d` Bezier polylines): `laneType` (white/yellow/curb/crosswalk), `laneStyle` (solid/dashed), `laneDirection` (parallel/vertical).
+4. **Semantic Segmentation** (`10K`, `_train_id.png`): 19 Cityscapes-compatible classes (`ignore_index = 255`).
 
-Strong classes include sky (94.5%), road (93.4%), car (88.4%), vegetation (84.1%), and building (81.7%). Rare classes remain weak — **train IoU is 0%** on this eval. Do not treat the result as balanced per-class performance.
-
-These numbers exceed the original planning band of ~47–53% mIoU. Weights are gitignored; restore `best.pt` from your Colab/Drive run to re-evaluate without retraining.
+*(Note: raw video clips, MOT tracking IDs, and camera intrinsics are not part of this local dataset copy.)*
 
 ---
 
-## Architecture
+## Project Roadmap
 
-- **Model:** SegFormer-B2 (`nvidia/mit-b2`, ~25M params)
-- **Backbone:** Mix Transformer (MiT-B2), ImageNet-pretrained
-- **Decoder:** lightweight All-MLP head (Hugging Face SegFormer)
-- **Important detail:** SegFormer logits are 1/4 resolution; `segformer_forward()` bilinearly upsamples them to mask size before the loss
-
----
-
-## Dataset
-
-Official BDD100K semantic-segmentation splits (Cityscapes-compatible 19 classes, ignore index 255):
-
-| Split | Images | File |
-|---|---:|---|
-| Train | 7,000 | `splits/train.txt` |
-| Val | 1,000 | `splits/val.txt` |
-| Test | 2,000 | `splits/test.txt` (inference only; no masks) |
-
-Masks use the `_train_id.png` naming convention. Point `configs/paths.yaml` at your local `bdd100k_seg/` layout (dataset is not committed).
+- **Stage 0 (Current) — Clean Foundation & Unified Leakage-Free Index:**
+  Canonical configs (`configs/paths.toml`, `configs/taxonomy.toml`), exact BDD100K `poly2d` cubic-Bezier sampler, streaming 1.45 GB JSON parser, unified SQLite index preventing `seg_train ∩ 100k_val` leakage, and automated dataset audit.
+- **Stage 1 — Multi-Task Architecture & Colab Training:**
+  Shared encoder with heterogeneous multi-task heads trained across all 4 tasks.
+- **Stage 2 — Post-Training Reliability & Domain-Shift Analysis:**
+  Day/night/weather/scene slice evaluation, calibration (ECE), and uncertainty-based selective prediction.
+- **Stage 3 — Optimization, C++ Deployment & Downstream Fusion:**
+  ONNX -> TensorRT FP16/INT8 benchmarking on RTX 3060, C++ inference engine, and ego-lane / BEV perception fusion.
 
 ---
 
-## Setup
+## Stage 0 Quickstart
+
+From the repository root (requires Python 3.11+ and `numpy`; `pytest` for tests):
 
 ```powershell
-conda env create -f environment.yml
-conda activate seg310
-$env:PYTHONPATH = "$(Get-Location)"
+# 1. Run unit tests (geometry, split anti-leakage, streaming JSON index, metrics)
+pytest -v
+
+# 2. Build the unified SQLite index (streams 1.45 GB train JSON + 10K seg masks)
+python scripts/build_index.py
+
+# 3. Run full dataset integrity & poly2d audit (writes reports/stage0_dataset_audit.{md,json})
+python scripts/audit_dataset.py
 ```
 
----
-
-## Quickstart
-
-### Local pipeline check (RTX 3060)
-
-```powershell
-python scripts/01_verify_dataset.py
-python scripts/02_explore_dataset.py
-python scripts/03_prepare_dataset.py
-python tools/generate_class_weights.py
-python scripts/04_train.py --epochs 5 --no_wandb
-```
-
-For a lighter local model when SegFormer is too heavy:
-
-```powershell
-python scripts/04_train.py --model unet --profile configs/profile_local_unet.yaml --no_wandb
-```
-
-### Full SegFormer training (Colab T4)
-
-1. Upload the project zip and `bdd100k_seg` data to Google Drive (`MyDrive/bdd100k_project/`).
-2. Open `notebooks/bdd100k_colab_training.ipynb` on Colab with a **GPU (T4 or better)** runtime.
-3. Run cells top to bottom (Drive mount → deps → data sync → train → copy artifacts back).
-
-Equivalent CLI profile on a Linux GPU host:
-
-```bash
-python scripts/04_train.py --model segformer --profile configs/profile_colab_segformer.yaml
-```
-
-Colab profile defaults: **batch 4**, **workers 2**, **AMP on**, **TensorBoard off** (avoids TF+PyTorch GPU OOM), W&B optional.
-
-### Evaluate / visualize
-
-```powershell
-python scripts/05_evaluate.py --weights runs/segment/<run>/weights/best.pt
-python scripts/05_evaluate.py --weights runs/segment/<run>/weights/best.pt --tta
-python scripts/06_visualize_predictions.py --weights runs/segment/<run>/weights/best.pt --n 16
-python scripts/07_video_inference.py --weights runs/segment/<run>/weights/best.pt --video path/to/clip.mp4
-```
-
----
-
-## Canonical training config
-
-Baseline (`configs/experiment_config.yaml` + Colab profile overrides):
-
-| Setting | Value |
-|---|---|
-| Epochs | 80 |
-| Image size | 512×512 |
-| Batch size | 4 (Colab) / 2 (local default config) |
-| Optimizer | AdamW, lr `6e-5`, weight decay `0.01` |
-| Backbone LR multiplier | 0.1 |
-| Scheduler | poly (power 0.9) |
-| Loss | cross-entropy + median-frequency class weights |
-| Seed | 42 |
-| Checkpoint rule | best val mIoU → `best.pt` |
-
-Documented experiment knobs (class weights on/off, Dice+Focal, Cityscapes-finetuned backbone, backbone LR sweeps) live in [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md).
-
----
-
-## Project structure
+### Repository Structure
 
 ```text
-configs/          experiment, dataset, path, and Colab/UNet profiles
-src/              data, models, engine, utils
-scripts/          numbered pipeline (01–07)
-tools/            class weights, ONNX export, directory record
-tests/            CPU unit tests (dataset + metrics)
-notebooks/        Colab training notebook
-splits/           official train/val/test stem lists
-eval/             measured metrics snapshot
-runs/segment/     experiment outputs (weights gitignored)
+configs/
+  paths.toml          Dataset and artifact paths (supports BDD100K_DATA_ROOT override)
+  taxonomy.toml       Canonical classes, palettes, and domain attribute vocabularies
+src/bdd100k_perception/
+  config.py           TOML configuration loaders
+  data/schema.py      Typed dataclasses for 2D boxes, drivable areas, lanes, domains
+  data/geometry.py    BDD100K poly2d cubic-Bezier curve sampler & box clipping
+  data/splits.py      Leakage-free multitask split assignment & SQL assertions
+  data/indexing.py    Memory-safe JSON streamer & unified SQLite index builder
+  eval/metrics.py     Vectorized NumPy confusion-matrix mIoU & accuracy metrics
+scripts/
+  build_index.py      CLI to generate data_index/bdd100k.sqlite
+  audit_dataset.py    CLI to verify splits, geometry, domains, and emit reports/
+tests/
+  test_geometry.py
+  test_indexing_and_splits.py
+  test_metrics.py
 ```
 
----
-
-## Reproducibility notes
-
-**Included:** configs, splits, code, Colab notebook, `environment.yml`, `eval/metrics.txt`, tests.
-
-**Not in git (by design):** raw BDD100K images/masks, `*.pt` weights, large run artifacts.
-
-**Honest limits:** rare-class IoU can be near zero; clone-and-run needs the dataset and a restored checkpoint (or a full Colab retrain) to match the reported metrics exactly.
-
----
-
-## License / data
-
-Code in this repository is for portfolio/research use. BDD100K is subject to its own dataset license and must be obtained separately.
+Latest Stage 0 audit output: [reports/stage0_dataset_audit.md](reports/stage0_dataset_audit.md).

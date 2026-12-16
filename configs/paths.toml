@@ -1,0 +1,13 @@
+[datasets]
+images_100k_root = "bdd100k/bdd100k/images/100k"
+labels_100k_dir = "bdd100k_labels_release/bdd100k/labels"
+seg_10k_root = "bdd100k_seg/bdd100k/seg"
+
+[datasets.labels_100k_files]
+train = "bdd100k_labels_images_train.json"
+val = "bdd100k_labels_images_val.json"
+
+[artifacts]
+index_db = "data_index/bdd100k.sqlite"
+reports_dir = "reports"
+runs_dir = "runs"

@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bdd100k-perception"
+version = "0.2.0"
+description = "Multi-task driving perception on BDD100K (detection, drivable area, lanes, semantic segmentation) with post-training optimization and inference."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+ml = [
+    "torch>=2.2",
+    "torchvision>=0.17",
+    "transformers>=4.40",
+    "albumentations>=1.4",
+    "opencv-python>=4.8",
+    "Pillow>=10.0",
+    "tqdm>=4.66",
+    "matplotlib>=3.8",
+]
+export = [
+    "onnx>=1.16",
+    "onnxruntime-gpu>=1.18",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,299 @@
+{
+  "db_path": "E:\\Projects\\2026-06_bdd100k-segformer-segmentation\\data_index\\bdd100k.sqlite",
+  "split_counts": {
+    "total_stems": 105740,
+    "by_multitask_split": {
+      "test": 21170,
+      "train": 73570,
+      "val": 11000
+    },
+    "by_split_100k": {
+      "none": 5740,
+      "test": 20000,
+      "train": 70000,
+      "val": 10000
+    },
+    "by_split_10k_seg": {
+      "none": 95740,
+      "test": 2000,
+      "train": 7000,
+      "val": 1000
+    }
+  },
+  "leakage": {
+    "val_in_train": 0,
+    "test_in_train": 0,
+    "cross_split_matrix": [
+      {
+        "split_100k": "train",
+        "split_10k_seg": "none",
+        "multitask_split": "train",
+        "count": 67024
+      },
+      {
+        "split_100k": "test",
+        "split_10k_seg": "none",
+        "multitask_split": "test",
+        "count": 19170
+      },
+      {
+        "split_100k": "val",
+        "split_10k_seg": "none",
+        "multitask_split": "val",
+        "count": 9546
+      },
+      {
+        "split_100k": "none",
+        "split_10k_seg": "train",
+        "multitask_split": "train",
+        "count": 3570
+      },
+      {
+        "split_100k": "train",
+        "split_10k_seg": "train",
+        "multitask_split": "train",
+        "count": 2976
+      },
+      {
+        "split_100k": "none",
+        "split_10k_seg": "test",
+        "multitask_split": "test",
+        "count": 1170
+      },
+      {
+        "split_100k": "none",
+        "split_10k_seg": "val",
+        "multitask_split": "val",
+        "count": 1000
+      },
+      {
+        "split_100k": "test",
+        "split_10k_seg": "test",
+        "multitask_split": "test",
+        "count": 830
+      },
+      {
+        "split_100k": "val",
+        "split_10k_seg": "train",
+        "multitask_split": "val",
+        "count": 454
+      }
+    ]
+  },
+  "task_coverage": {
+    "test": {
+      "total_images": 21170,
+      "has_det": 0,
+      "has_drivable": 0,
+      "has_lane": 0,
+      "has_seg": 0,
+      "all_four_tasks": 0
+    },
+    "train": {
+      "total_images": 73570,
+      "has_det": 69863,
+      "has_drivable": 66806,
+      "has_lane": 66533,
+      "has_seg": 6546,
+      "all_four_tasks": 2714
+    },
+    "val": {
+      "total_images": 11000,
+      "has_det": 10000,
+      "has_drivable": 9546,
+      "has_lane": 9526,
+      "has_seg": 1454,
+      "all_four_tasks": 422
+    }
+  },
+  "domains_100k": {
+    "train": {
+      "timeofday": {
+        "daytime": 36728,
+        "night": 27971,
+        "dawn/dusk": 5027,
+        "undefined": 137,
+        "unlabeled": 137
+      },
+      "weather": {
+        "clear": 37344,
+        "overcast": 8770,
+        "undefined": 8119,
+        "snowy": 5549,
+        "rainy": 5070,
+        "partly cloudy": 4881,
+        "unlabeled": 137,
+        "foggy": 130
+      },
+      "scene": {
+        "city street": 43516,
+        "highway": 17379,
+        "residential": 8074,
+        "parking lot": 377,
+        "undefined": 361,
+        "unlabeled": 137,
+        "tunnel": 129,
+        "gas stations": 27
+      }
+    },
+    "val": {
+      "timeofday": {
+        "daytime": 5258,
+        "night": 3929,
+        "dawn/dusk": 778,
+        "undefined": 35
+      },
+      "weather": {
+        "clear": 5346,
+        "overcast": 1239,
+        "undefined": 1157,
+        "snowy": 769,
+        "rainy": 738,
+        "partly cloudy": 738,
+        "foggy": 13
+      },
+      "scene": {
+        "city street": 6112,
+        "highway": 2499,
+        "residential": 1253,
+        "undefined": 53,
+        "parking lot": 49,
+        "tunnel": 27,
+        "gas stations": 7
+      }
+    }
+  },
+  "val_timeofday_x_weather": {
+    "night": {
+      "clear": 3274,
+      "rainy": 286,
+      "snowy": 273,
+      "undefined": 66,
+      "overcast": 18,
+      "foggy": 7,
+      "partly cloudy": 5
+    },
+    "daytime": {
+      "clear": 1764,
+      "overcast": 1039,
+      "undefined": 994,
+      "partly cloudy": 638,
+      "snowy": 422,
+      "rainy": 396,
+      "foggy": 5
+    },
+    "dawn/dusk": {
+      "clear": 307,
+      "overcast": 182,
+      "partly cloudy": 95,
+      "snowy": 74,
+      "undefined": 64,
+      "rainy": 55,
+      "foggy": 1
+    },
+    "undefined": {
+      "undefined": 33,
+      "clear": 1,
+      "rainy": 1
+    }
+  },
+  "annotations_100k": {
+    "train": {
+      "images_with_100k_labels": 69863,
+      "box_categories": {
+        "car": 713211,
+        "traffic sign": 239686,
+        "traffic light": 186117,
+        "person": 91349,
+        "truck": 29971,
+        "bus": 11672,
+        "bike": 7210,
+        "rider": 4517,
+        "motor": 3002,
+        "train": 136
+      },
+      "box_occluded": 608729,
+      "box_truncated": 89188,
+      "box_total": 1286871,
+      "traffic_light_colors": {
+        "green": 79406,
+        "none": 57176,
+        "red": 46118,
+        "yellow": 3417
+      },
+      "drivable_area_types": {
+        "direct": 63948,
+        "alternative": 61775
+      },
+      "lane_types": {
+        "single white": 247026,
+        "road curb": 109724,
+        "crosswalk": 108258,
+        "double yellow": 37484,
+        "single yellow": 20204,
+        "double white": 5672,
+        "single other": 249,
+        "double other": 26
+      },
+      "lane_styles": {
+        "solid": 298486,
+        "dashed": 230157
+      },
+      "lane_directions": {
+        "parallel": 392527,
+        "vertical": 136116
+      }
+    },
+    "val": {
+      "images_with_100k_labels": 10000,
+      "box_categories": {
+        "car": 102506,
+        "traffic sign": 34908,
+        "traffic light": 26885,
+        "person": 13262,
+        "truck": 4245,
+        "bus": 1597,
+        "bike": 1007,
+        "rider": 649,
+        "motor": 452,
+        "train": 15
+      },
+      "box_occluded": 87658,
+      "box_truncated": 12679,
+      "box_total": 185526,
+      "traffic_light_colors": {
+        "green": 11423,
+        "none": 8347,
+        "red": 6605,
+        "yellow": 510
+      },
+      "drivable_area_types": {
+        "direct": 9147,
+        "alternative": 8834
+      },
+      "lane_types": {
+        "single white": 35452,
+        "road curb": 15821,
+        "crosswalk": 15342,
+        "double yellow": 5426,
+        "single yellow": 2817,
+        "double white": 831,
+        "single other": 40,
+        "double other": 1
+      },
+      "lane_styles": {
+        "solid": 42801,
+        "dashed": 32929
+      },
+      "lane_directions": {
+        "parallel": 56462,
+        "vertical": 19268
+      }
+    }
+  },
+  "poly2d_validation": {
+    "val_polygons_checked": 93711,
+    "val_parse_errors": 0,
+    "val_sampled_points_total": 639403
+  }
+}
