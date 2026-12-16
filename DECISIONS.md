@@ -70,3 +70,17 @@ Agents: read this before starting work and append a new `ADR-NNN` entry (`Date`,
 - **Decision:**
   - Rewrote all 13 legacy commits to `Sanath <244988845+sanathadarshreddy00-source@users.noreply.github.com>` preserving original dates and tree contents, tagged `v1-legacy-segformer`.
   - Placed enforceable rules in `AGENTS.md` and evolving architectural decisions/measurements in `DECISIONS.md`.
+
+---
+
+## ADR-006 — Stage 1A Multi-Task Architecture (`ConvNeXt-Tiny + FPN`, 4 Tasks, `640×384`)
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** Stage 1 moves beyond single-task SegFormer-B2 to jointly predict all four BDD100K static-frame tasks (`2D detection + trafficLightColor`, `drivable area`, `lane markings`, `19-class semantic segmentation`) while keeping Stage 3 ONNX/TensorRT FP16/INT8 deployment on the local RTX 3060 practical.
+- **Decision:**
+  1. **Input geometry (`384 × 640`, H×W):** Preserves native 16:9 aspect ratio (`1280×720 → 640×384`), divisible by 32, using fewer pixels (`245,760`) than v1's warped `512×512` (`262,144`). Native `720×1280` upsampling is used at evaluation time.
+  2. **Backbone + Neck (`ConvNeXt-Tiny + FPN-256`):** Pure CNN (`7×7` depthwise convs + `LayerNorm`) returning `[C2, C3, C4, C5]` at strides `[4, 8, 16, 32]`, fused by a `GroupNorm` FPN neck (`256` channels, batch-size independent). Chosen over `SegFormer MiT-B2` for cleaner ONNX/TensorRT INT8 export, and over `ResNet-34` for wider spatial context and a more informative FP16 vs. INT8 sensitivity study. Modular backbone interface (`ResNet-34` supported as swap-in).
+  3. **Four task heads:**
+     - Three `DenseFPNHead`s (`P2..P5`) for `semantic_seg` (19 classes), `drivable_area` (3 classes: `background`, `direct`, `alternative`), and `lane_marking` (4 grouped classes: `background`, `lane_divider`, `road_curb`, `crosswalk` — collapsing ultra-rare subtypes like `double other` with 1 val instance).
+     - One custom anchor-free FCOS-style `AnchorFreeDetHead` (`P3..P5`, strides `[8, 16, 32]`) predicting 10-class `cls`, `[l, t, r, b]` box regression, `centerness`, and 4-class `trafficLightColor` (`none`, `red`, `yellow`, `green`). Avoids Ultralytics coupling and keeps tensor contracts transparent for C++/TensorRT.
+  4. **Heterogeneous Loss & Sampling:** Clamped Kendall uncertainty weighting (`log_var` in `[-4.0, 4.0]`) with strict sample masking (`has_det`, `has_drivable`, `has_lane`, `has_seg`) so absent tasks emit zero gradient and never update their `log_var`. `TaskBalancedBatchSampler` guarantees `seg_per_batch = 2` in every batch of 8 to counter the ~10.7:1 100K-to-10K label ratio.

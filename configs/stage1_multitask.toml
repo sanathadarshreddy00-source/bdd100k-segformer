@@ -1,0 +1,39 @@
+[model]
+backbone = "convnext_tiny"
+pretrained = true
+fpn_channels = 256
+det_tower_convs = 2
+norm_groups = 32
+
+[data]
+image_size = [384, 640]
+native_size = [720, 1280]
+lane_thickness = 8
+bezier_steps = 12
+
+[sampling]
+batch_size = 8
+seg_per_batch = 2
+
+[loss]
+weighting = "kendall"
+log_var_clamp = [-4.0, 4.0]
+fcos_scale_ranges = [[0, 64], [64, 160], [160, 10000]]
+fcos_center_radius = 1.5
+focal_gamma = 2.0
+focal_alpha = 0.25
+
+[loss.fixed_weights]
+det = 1.0
+drivable = 1.0
+lane = 1.0
+seg = 1.0
+
+[training]
+seed = 42
+epochs = 24
+lr = 1.0e-4
+backbone_lr_multiplier = 0.2
+weight_decay = 0.01
+grad_clip = 5.0
+amp = true

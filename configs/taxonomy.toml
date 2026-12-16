@@ -34,6 +34,23 @@ lane_types = [
 ]
 lane_styles = ["solid", "dashed"]
 lane_directions = ["parallel", "vertical"]
+lane_group_classes = ["background", "lane_divider", "road_curb", "crosswalk"]
+lane_group_palette = [
+    [0, 0, 0],
+    [255, 255, 255],
+    [255, 165, 0],
+    [0, 255, 255],
+]
+
+[lane_marking.type_to_group]
+"single white" = "lane_divider"
+"double white" = "lane_divider"
+"single yellow" = "lane_divider"
+"double yellow" = "lane_divider"
+"single other" = "lane_divider"
+"double other" = "lane_divider"
+"road curb" = "road_curb"
+"crosswalk" = "crosswalk"
 
 [semantic_seg]
 ignore_index = 255

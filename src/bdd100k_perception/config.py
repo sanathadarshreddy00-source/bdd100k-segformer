@@ -1,10 +1,14 @@
-"""Configuration loaders for dataset paths and multi-task taxonomy."""
+"""Configuration loaders for dataset paths, multi-task taxonomy, and Stage 1 settings."""
 from __future__ import annotations
 
 import os
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python < 3.11 (e.g. Colab 3.10)
+    import tomli as tomllib
 
 
 def find_project_root(start: Path | None = None) -> Path:
@@ -44,6 +48,9 @@ class TaxonomyConfig:
     lane_types: tuple[str, ...]
     lane_styles: tuple[str, ...]
     lane_directions: tuple[str, ...]
+    lane_group_classes: tuple[str, ...]
+    lane_group_palette: tuple[tuple[int, int, int], ...]
+    lane_type_to_group_id: dict[str, int]
     seg_ignore_index: int
     seg_mask_suffix: str
     seg_classes: tuple[str, ...]
@@ -51,6 +58,18 @@ class TaxonomyConfig:
     weather_values: tuple[str, ...]
     scene_values: tuple[str, ...]
     timeofday_values: tuple[str, ...]
+
+    @property
+    def detection_class_to_id(self) -> dict[str, int]:
+        return {name: idx for idx, name in enumerate(self.detection_classes)}
+
+    @property
+    def tl_color_to_id(self) -> dict[str, int]:
+        return {name: idx for idx, name in enumerate(self.traffic_light_colors)}
+
+    @property
+    def drivable_type_to_id(self) -> dict[str, int]:
+        return {name: idx for idx, name in enumerate(self.drivable_classes)}
 
 
 def _resolve_path(base: Path, raw: str) -> Path:
@@ -109,6 +128,13 @@ def load_taxonomy(
     seg = raw["semantic_seg"]
     dom = raw["domains"]
 
+    lane_group_classes = tuple(lane["lane_group_classes"])
+    group_name_to_id = {name: idx for idx, name in enumerate(lane_group_classes)}
+    lane_type_to_group_id = {
+        str(ltype): group_name_to_id[str(gname)]
+        for ltype, gname in lane["type_to_group"].items()
+    }
+
     return TaxonomyConfig(
         detection_classes=tuple(det["classes"]),
         traffic_light_colors=tuple(det["traffic_light_colors"]),
@@ -117,6 +143,9 @@ def load_taxonomy(
         lane_types=tuple(lane["lane_types"]),
         lane_styles=tuple(lane["lane_styles"]),
         lane_directions=tuple(lane["lane_directions"]),
+        lane_group_classes=lane_group_classes,
+        lane_group_palette=tuple(tuple(int(c) for c in rgb) for rgb in lane["lane_group_palette"]),
+        lane_type_to_group_id=lane_type_to_group_id,
         seg_ignore_index=int(seg["ignore_index"]),
         seg_mask_suffix=str(seg["mask_suffix"]),
         seg_classes=tuple(seg["classes"]),
@@ -125,3 +154,14 @@ def load_taxonomy(
         scene_values=tuple(dom["scene"]),
         timeofday_values=tuple(dom["timeofday"]),
     )
+
+
+def load_stage1_config(
+    config_path: Path | None = None,
+    project_root: Path | None = None,
+) -> dict:
+    """Load ``configs/stage1_multitask.toml`` as a plain dictionary."""
+    root = (project_root or find_project_root()).resolve()
+    cfg_file = (config_path or (root / "configs" / "stage1_multitask.toml")).resolve()
+    with cfg_file.open("rb") as f:
+        return tomllib.load(f)
