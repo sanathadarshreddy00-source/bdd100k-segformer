@@ -50,6 +50,8 @@ python scripts/audit_dataset.py
 ### Repository Structure
 
 ```text
+AGENTS.md             Repository rules for coding agents
+DECISIONS.md          Architecture decision log (ADRs) and project context
 configs/
   paths.toml          Dataset and artifact paths (supports BDD100K_DATA_ROOT override)
   taxonomy.toml       Canonical classes, palettes, and domain attribute vocabularies
