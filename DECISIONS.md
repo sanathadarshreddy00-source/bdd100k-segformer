@@ -84,3 +84,15 @@ Agents: read this before starting work and append a new `ADR-NNN` entry (`Date`,
      - Three `DenseFPNHead`s (`P2..P5`) for `semantic_seg` (19 classes), `drivable_area` (3 classes: `background`, `direct`, `alternative`), and `lane_marking` (4 grouped classes: `background`, `lane_divider`, `road_curb`, `crosswalk` — collapsing ultra-rare subtypes like `double other` with 1 val instance).
      - One custom anchor-free FCOS-style `AnchorFreeDetHead` (`P3..P5`, strides `[8, 16, 32]`) predicting 10-class `cls`, `[l, t, r, b]` box regression, `centerness`, and 4-class `trafficLightColor` (`none`, `red`, `yellow`, `green`). Avoids Ultralytics coupling and keeps tensor contracts transparent for C++/TensorRT.
   4. **Heterogeneous Loss & Sampling:** Clamped Kendall uncertainty weighting (`log_var` in `[-4.0, 4.0]`) with strict sample masking (`has_det`, `has_drivable`, `has_lane`, `has_seg`) so absent tasks emit zero gradient and never update their `log_var`. `TaskBalancedBatchSampler` guarantees `seg_per_batch = 2` in every batch of 8 to counter the ~10.7:1 100K-to-10K label ratio.
+
+---
+
+## ADR-007 — Stage 1B Training, Full-State Resume & Native-Res Evaluation Contract
+- **Date:** 2026-12-16
+- **Status:** Accepted
+- **Context:** Stage 1B implements the training and evaluation loop for `MultiTaskDrivingNet`. In v1, Colab disconnect recovery lost AdamW momentum and `GradScaler` state, validation downsampled ground-truth masks, and rare classes / domain slices were hidden behind a single mIoU.
+- **Decision:**
+  1. **Native-Resolution Evaluation (`evaluate_multitask`):** Upsample dense predictions and rescale decoded detection boxes to native `1280×720` targets before computing mIoU, mAP@0.50 / mAP@0.75, `trafficLightColor` accuracy, per-class tables, and `timeofday`/`weather`/`scene` slices.
+  2. **Pure-NumPy Detection Evaluator:** Implement `DetectionEvaluator` (`box_iou_matrix` + all-point monotonic AP) in NumPy without `pycocotools` C-build dependencies for Windows/CI portability.
+  3. **Optimizer & AMP Discipline:** Keep Kendall `log_vars` in a dedicated AdamW parameter group with `weight_decay = 0.0`; warmup + clamped cosine LR scheduler steps only when `GradScaler` did not skip an overflowed step.
+  4. **Atomic Full-State Checkpoints:** Save `model`, `criterion` (`log_vars`), `optimizer`, `scheduler`, `scaler`, `epoch`, `global_step`, `best_score`, and `config` via temp-file replace (`weights/last.pt` and `weights/best.pt`), with optional Drive mirroring (`--mirror-dir`).
