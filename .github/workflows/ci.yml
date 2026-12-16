@@ -25,8 +25,8 @@ jobs:
 
       - name: Install CPU test environment
         run: |
-          uv venv .venv
-          uv pip install --python .venv/bin/python torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          uv venv --clear .venv
+          uv pip install --python .venv/bin/python torch torchvision --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
           uv pip install --python .venv/bin/python opencv-python-headless Pillow numpy pytest tqdm
           uv pip install --python .venv/bin/python --no-deps -e .
 
