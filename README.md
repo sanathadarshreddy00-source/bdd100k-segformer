@@ -47,10 +47,13 @@ python scripts/audit_dataset.py
 # 3. 1-batch CUDA/CPU smoke check on real BDD100K data
 python scripts/smoke_check_stage1.py
 
-# 4. Train & evaluate multi-task model (full run via notebooks/colab_train_stage1.ipynb)
+# 4. Train & evaluate multi-task model (full run via Colab — zero Drive dataset upload needed)
 python scripts/train_multitask.py --epochs 24 --batch-size 8 --seg-per-batch 2 --workers 4
 python scripts/evaluate_multitask.py --checkpoint runs/<run>/weights/best.pt
 ```
+
+Colab launcher (clones this repo directly and downloads `solesensei/solesensei_bdd100k` via Kaggle Secrets or `kaggle.json`):
+[Open `colab_train_stage1.ipynb` in Google Colab](https://colab.research.google.com/github/sanathadarshreddy00-source/bdd100k-segformer/blob/master/notebooks/colab_train_stage1.ipynb)
 
 ### Repository Structure
 
