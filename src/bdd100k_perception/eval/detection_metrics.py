@@ -9,6 +9,8 @@ import numpy as np
 def _to_numpy(arr, dtype) -> np.ndarray:
     if hasattr(arr, "detach"):
         arr = arr.detach()
+    if hasattr(arr, "is_floating_point") and arr.is_floating_point():
+        arr = arr.float()
     if hasattr(arr, "cpu"):
         arr = arr.cpu()
     if hasattr(arr, "numpy"):

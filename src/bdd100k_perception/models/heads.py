@@ -39,12 +39,16 @@ class DenseFPNHead(nn.Module):
         num_classes: int = 19,
         mid_channels: int = 128,
         norm_groups: int = 32,
+        upsample_2x: bool = False,
     ) -> None:
         super().__init__()
+        self.upsample_2x = bool(upsample_2x)
         self.scale_convs = nn.ModuleList(
             [_conv_gn_silu(in_channels, mid_channels, 3, norm_groups) for _ in range(4)]
         )
         self.refine = _conv_gn_silu(mid_channels, mid_channels, 3, norm_groups)
+        if self.upsample_2x:
+            self.up_refine = _conv_gn_silu(mid_channels, mid_channels, 3, norm_groups)
         self.classifier = nn.Conv2d(mid_channels, num_classes, kernel_size=1)
 
     def forward(self, pyramid: Sequence[torch.Tensor]) -> torch.Tensor:
@@ -55,7 +59,13 @@ class DenseFPNHead(nn.Module):
             fused = fused + F.interpolate(
                 proj, size=target_hw, mode="bilinear", align_corners=False
             )
-        return self.classifier(self.refine(fused))
+        feat = self.refine(fused)
+        if self.upsample_2x:
+            feat = F.interpolate(
+                feat, scale_factor=2.0, mode="bilinear", align_corners=False
+            )
+            feat = self.up_refine(feat)
+        return self.classifier(feat)
 
 
 class AnchorFreeDetHead(nn.Module):
@@ -133,9 +143,9 @@ def decode_detections(
     per_img_tl: list[list[torch.Tensor]] = [[] for _ in range(batch_size)]
 
     for lvl, stride in enumerate(strides):
-        cls_lvl = det_out["cls_logits"][lvl]
-        box_lvl = det_out["box_reg"][lvl]
-        ctr_lvl = det_out["centerness"][lvl]
+        cls_lvl = det_out["cls_logits"][lvl].float()
+        box_lvl = det_out["box_reg"][lvl].float()
+        ctr_lvl = det_out["centerness"][lvl].float()
         tl_lvl = det_out["tl_color_logits"][lvl]
 
         _, num_cls, h_l, w_l = cls_lvl.shape

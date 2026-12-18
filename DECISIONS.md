@@ -96,3 +96,27 @@ Agents: read this before starting work and append a new `ADR-NNN` entry (`Date`,
   2. **Pure-NumPy Detection Evaluator:** Implement `DetectionEvaluator` (`box_iou_matrix` + all-point monotonic AP) in NumPy without `pycocotools` C-build dependencies for Windows/CI portability.
   3. **Optimizer & AMP Discipline:** Keep Kendall `log_vars` in a dedicated AdamW parameter group with `weight_decay = 0.0`; warmup + clamped cosine LR scheduler steps only when `GradScaler` did not skip an overflowed step.
   4. **Atomic Full-State Checkpoints:** Save `model`, `criterion` (`log_vars`), `optimizer`, `scheduler`, `scaler`, `epoch`, `global_step`, `best_score`, and `config` via temp-file replace (`weights/last.pt` and `weights/best.pt`), with optional Drive mirroring (`--mirror-dir`).
+
+## ADR-008 — Stage 1B Baseline Results, Hardware Auto-Profiling & Stage 1C Head Upgrades
+
+- **Date:** 2026-12-18
+- **Status:** Accepted
+- **Context:**
+  1. Completed 20-epoch Colab A100 Stage 1B training (`runs/stage1_convnext_tiny/`, `best.pt` at Epoch 19, native `1280x720` evaluation on `11,000` validation images):
+     - **Composite:** `57.60%`
+     - **Semantic Seg (19 cls):** `58.80%` mIoU (`Pixel Acc = 92.12%`; `train = 0.00%`)
+     - **Drivable Area (3 cls):** `84.80%` mIoU (`direct = 84.21%`, `alternative = 72.83%`)
+     - **Lane Markings (3 fg cls):** `49.36%` fg-mIoU (`lane_divider = 56.31%`, `road_curb = 41.12%`, `crosswalk = 50.66%`)
+     - **2D Detection (10 cls):** `37.43%` mAP@0.50 (`mAP@0.75 = 16.12%`; `car = 64.06%`, `traffic light = 35.28%`, `traffic sign = 42.84%`, `train = 0.00%` over 15 GT boxes)
+     - **Traffic Light Color:** `92.16%` accuracy (`IoU >= 0.50`, `n = 13,285`)
+     - **Domain Gaps & Diagnostics:** Semantic segmentation drops `-21.1` points from `daytime` (`56.12%`) to `night` (`35.02%`); drivable mIoU drops from `clear` (`85.46%`) to `snowy` (`79.75%`) and `rainy` (`80.53%`). Tight `mAP@0.75` (`16.12%`) lags `mAP@0.50` (`37.43%`), indicating coarse box localization, while `road_curb` (`41.12%`) pulls down lane fg-mIoU. Kendall `log_vars` settled at `det = +0.12`, `seg = -0.97`, `lane = -1.50`, `drivable = -1.97`.
+  2. Stage 1B ran with fixed T4-safe settings (`batch_size = 8`, `fp16`, CPU numpy confusion-matrix accumulation inside validation), under-utilizing an A100 40–80 GB GPU (`~500s`/epoch including slow eval).
+- **Decisions:**
+  1. **Hardware Auto-Profiler (`src/bdd100k_perception/engine/hardware.py`):** Implement five reusable rules keyed off GPU VRAM, compute capability (`bf16` + TF32 on Ampere+ `sm >= 8.0`), and CPU count: VRAM-tiered batch sizing (`8`/`16`/`24`/`32`), square-root LR scaling relative to `base_batch = 8`, `channels_last` + optional `torch.compile`, scaled `num_workers`/`prefetch_factor`, and GPU-resident `torch.bincount` confusion matrices in validation so evaluation finishes in seconds rather than minutes.
+  2. **Stage 1C Targeted Head & Augmentation Upgrades (`configs/stage1c_multitask.toml`):**
+     - `scale_jitter = [0.7, 1.3]` + `night_aug_prob = 0.25` to close the night/scale-invariance gap, alongside optional `direct_rasterize` (rasterizing `drivable`/`lane` directly at `(384, 640)` when `scale_jitter` is disabled).
+     - Deeper FCOS detection tower (`det_tower_convs = 4`) and higher localization weight (`box_loss_weight = 2.0`) to close the `mAP@0.50` vs. `mAP@0.75` gap.
+     - Learned 2x upsample refinement (`lane_upsample_2x = true` on `lane_head` only) to sharpen thin lane markings and curbs.
+     - Tighter Kendall uncertainty clamp (`log_var_clamp = [-1.0, 1.0]`) so easy dense tasks stop crowding out detection gradients.
+  3. **Strict Backward Compatibility:** Keep `configs/stage1_multitask.toml` unchanged and keep `lane_upsample_2x = false` / `det_tower_convs = 2` as defaults so Stage 1B `weights/best.pt` loads cleanly with `strict=True`.
+

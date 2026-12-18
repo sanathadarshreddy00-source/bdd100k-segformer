@@ -6,6 +6,11 @@ from pathlib import Path
 import torch
 
 
+def _unwrap_model(model: torch.nn.Module) -> torch.nn.Module:
+    """Unwrap ``torch.compile`` modules so checkpoint keys stay backend-agnostic."""
+    return getattr(model, "_orig_mod", model)
+
+
 def save_checkpoint(
     path: Path,
     *,
@@ -23,13 +28,14 @@ def save_checkpoint(
     target = Path(path).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.with_suffix(target.suffix + ".tmp")
+    raw_model = _unwrap_model(model)
 
     payload = {
         "epoch": int(epoch),
         "global_step": int(global_step),
         "best_score": float(best_score),
         "config": cfg,
-        "model_state": model.state_dict(),
+        "model_state": raw_model.state_dict(),
         "criterion_state": criterion.state_dict() if criterion is not None else None,
         "optimizer_state": optimizer.state_dict() if optimizer is not None else None,
         "scheduler_state": scheduler.state_dict() if scheduler is not None else None,
@@ -51,7 +57,7 @@ def load_checkpoint(
 ) -> dict:
     """Restore model and optional criterion/optimizer/scheduler/scaler states."""
     ckpt = torch.load(Path(path), map_location=map_location, weights_only=False)
-    model.load_state_dict(ckpt["model_state"], strict=True)
+    _unwrap_model(model).load_state_dict(ckpt["model_state"], strict=True)
 
     if criterion is not None and ckpt.get("criterion_state") is not None:
         criterion.load_state_dict(ckpt["criterion_state"], strict=True)

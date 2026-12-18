@@ -47,6 +47,7 @@ class BDD100KMultiTaskDataset(Dataset):
         lane_thickness: int = 8,
         bezier_steps: int = 12,
         return_native_masks: bool = False,
+        rasterize_hw: tuple[int, int] | None = None,
         db_path: Path | None = None,
         limit: int | None = None,
         order: str = "stem",
@@ -64,6 +65,11 @@ class BDD100KMultiTaskDataset(Dataset):
         self.lane_thickness = int(lane_thickness)
         self.bezier_steps = int(bezier_steps)
         self.return_native_masks = bool(return_native_masks)
+        self.rasterize_hw = (
+            (int(rasterize_hw[0]), int(rasterize_hw[1]))
+            if rasterize_hw is not None
+            else None
+        )
         self.order = order
         self.db_path = (db_path or paths.index_db).resolve()
 
@@ -169,6 +175,13 @@ class BDD100KMultiTaskDataset(Dataset):
                 (orig_h, orig_w), self.taxonomy.seg_ignore_index, dtype=np.uint8
             )
 
+        if self.rasterize_hw is not None and not self.return_native_masks:
+            rast_h, rast_w = self.rasterize_hw
+            rast_scale_xy = (float(rast_w) / float(orig_w), float(rast_h) / float(orig_h))
+        else:
+            rast_h, rast_w = orig_h, orig_w
+            rast_scale_xy = (1.0, 1.0)
+
         if meta.has_100k_labels:
             row = self._get_conn().execute(
                 "SELECT boxes_json, drivable_json, lanes_json FROM annotations_100k WHERE stem = ?",
@@ -183,24 +196,26 @@ class BDD100KMultiTaskDataset(Dataset):
             drivable_mask = (
                 rasterize_drivable(
                     drivable_raw,
-                    width=orig_w,
-                    height=orig_h,
+                    width=rast_w,
+                    height=rast_h,
                     steps_per_curve=self.bezier_steps,
+                    scale_xy=rast_scale_xy,
                 )
                 if drivable_raw
-                else np.zeros((orig_h, orig_w), dtype=np.uint8)
+                else np.zeros((rast_h, rast_w), dtype=np.uint8)
             )
             lane_mask = (
                 rasterize_lanes(
                     lanes_raw,
                     lane_type_to_group_id=self._lane_map,
-                    width=orig_w,
-                    height=orig_h,
+                    width=rast_w,
+                    height=rast_h,
                     thickness=self.lane_thickness,
                     steps_per_curve=self.bezier_steps,
+                    scale_xy=rast_scale_xy,
                 )
                 if lanes_raw
-                else np.zeros((orig_h, orig_w), dtype=np.uint8)
+                else np.zeros((rast_h, rast_w), dtype=np.uint8)
             )
 
             if boxes_raw:
@@ -220,8 +235,8 @@ class BDD100KMultiTaskDataset(Dataset):
                 box_labels = np.zeros((0,), dtype=np.int64)
                 tl_colors = np.zeros((0,), dtype=np.int64)
         else:
-            drivable_mask = np.zeros((orig_h, orig_w), dtype=np.uint8)
-            lane_mask = np.zeros((orig_h, orig_w), dtype=np.uint8)
+            drivable_mask = np.zeros((rast_h, rast_w), dtype=np.uint8)
+            lane_mask = np.zeros((rast_h, rast_w), dtype=np.uint8)
             boxes = np.zeros((0, 4), dtype=np.float32)
             box_labels = np.zeros((0,), dtype=np.int64)
             tl_colors = np.zeros((0,), dtype=np.int64)

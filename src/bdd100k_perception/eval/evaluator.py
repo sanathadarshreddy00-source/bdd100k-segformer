@@ -8,14 +8,68 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+try:
+    from tqdm.auto import tqdm
+except ImportError:  # pragma: no cover
+    tqdm = None
+
 from bdd100k_perception.config import TaxonomyConfig
 from bdd100k_perception.eval.detection_metrics import DetectionEvaluator
-from bdd100k_perception.eval.metrics import (
-    make_confusion_matrix,
-    metrics_from_confusion_matrix,
-    update_confusion_matrix,
-)
+from bdd100k_perception.eval.metrics import metrics_from_confusion_matrix
 from bdd100k_perception.models.heads import decode_detections
+
+
+def _progress_iter(iterable, *, total: int | None, desc: str, enabled: bool):
+    if enabled and tqdm is not None:
+        return tqdm(iterable, total=total, desc=desc, leave=False)
+    return iterable
+
+
+def update_confusion_matrix_torch(
+    conf_mat: torch.Tensor,
+    preds: torch.Tensor,
+    targets: torch.Tensor,
+    num_classes: int,
+    ignore_index: int = 255,
+) -> None:
+    """Accumulate confusion counts directly on ``conf_mat.device`` via ``torch.bincount``."""
+    if preds.shape != targets.shape:
+        raise ValueError(
+            f"Shape mismatch: preds {tuple(preds.shape)} vs targets {tuple(targets.shape)}"
+        )
+    p = preds.reshape(-1)
+    t = targets.reshape(-1)
+    valid = (
+        (t != ignore_index)
+        & (t >= 0)
+        & (t < num_classes)
+        & (p >= 0)
+        & (p < num_classes)
+    )
+    if not torch.any(valid):
+        return
+    indices = t[valid].to(torch.int64) * num_classes + p[valid].to(torch.int64)
+    counts = torch.bincount(indices, minlength=num_classes * num_classes)
+    conf_mat.add_(counts.reshape(num_classes, num_classes))
+
+
+def _resolve_eval_amp(
+    device: torch.device,
+    use_amp: bool,
+    precision: str | None,
+) -> tuple[bool, torch.dtype]:
+    if device.type != "cuda":
+        return False, torch.float32
+    mode = precision or ("fp16" if use_amp else "fp32")
+    if mode == "fp32":
+        return False, torch.float32
+    if mode == "bf16":
+        if getattr(torch.cuda, "is_bf16_supported", lambda: False)():
+            return True, torch.bfloat16
+        return True, torch.float16
+    if mode == "fp16":
+        return True, torch.float16
+    raise ValueError(f"Unsupported evaluation precision {mode!r}")
 
 
 def sanitize_metrics_for_json(obj: Any) -> Any:
@@ -39,16 +93,16 @@ def _fg_miou(iou_per_class: np.ndarray) -> float:
     return float(np.nanmean(fg)) if np.any(~np.isnan(fg)) else float("nan")
 
 
-def _new_domain_bucket() -> dict:
+def _new_domain_bucket(device: torch.device) -> dict:
     return {
         "n_images": 0,
         "n_seg": 0,
         "n_drivable": 0,
         "n_lane": 0,
         "n_det": 0,
-        "seg_cm": make_confusion_matrix(19),
-        "drivable_cm": make_confusion_matrix(3),
-        "lane_cm": make_confusion_matrix(4),
+        "seg_cm": torch.zeros((19, 19), dtype=torch.int64, device=device),
+        "drivable_cm": torch.zeros((3, 3), dtype=torch.int64, device=device),
+        "lane_cm": torch.zeros((4, 4), dtype=torch.int64, device=device),
     }
 
 
@@ -65,8 +119,11 @@ def evaluate_multitask(
     max_detections: int = 100,
     max_batches: int | None = None,
     use_amp: bool = True,
+    precision: str | None = None,
+    channels_last: bool = False,
+    show_progress: bool = False,
 ) -> dict:
-    """Evaluate all 4 BDD100K tasks with optional native-resolution scoring & domain slices."""
+    """Evaluate all 4 BDD100K tasks with GPU-resident confusion matrices & domain slices."""
     model.eval()
 
     n_seg = len(taxonomy.seg_classes)
@@ -74,9 +131,9 @@ def evaluate_multitask(
     n_lane = len(taxonomy.lane_group_classes)
     n_det = len(taxonomy.detection_classes)
 
-    seg_cm = make_confusion_matrix(n_seg)
-    drv_cm = make_confusion_matrix(n_drv)
-    lane_cm = make_confusion_matrix(n_lane)
+    seg_cm = torch.zeros((n_seg, n_seg), dtype=torch.int64, device=device)
+    drv_cm = torch.zeros((n_drv, n_drv), dtype=torch.int64, device=device)
+    lane_cm = torch.zeros((n_lane, n_lane), dtype=torch.int64, device=device)
     det_eval = DetectionEvaluator(
         num_classes=n_det,
         class_names=taxonomy.detection_classes,
@@ -87,18 +144,37 @@ def evaluate_multitask(
     domain_buckets: dict[str, dict[str, dict]] = {ax: {} for ax in domain_axes}
     n_images_total = 0
 
-    amp_enabled = bool(use_amp and device.type == "cuda")
+    amp_enabled, amp_dtype = _resolve_eval_amp(device, use_amp=use_amp, precision=precision)
+    use_cl = bool(channels_last and device.type == "cuda")
+    try:
+        total_batches = len(loader)
+        if max_batches is not None:
+            total_batches = min(total_batches, max_batches)
+    except TypeError:
+        total_batches = max_batches
 
-    for step_idx, batch in enumerate(loader):
+    dense_task_specs = (
+        ("seg", "has_seg", "seg_mask", n_seg, taxonomy.seg_ignore_index, seg_cm, "seg_cm", "n_seg"),
+        ("drivable", "has_drivable", "drivable_mask", n_drv, 255, drv_cm, "drivable_cm", "n_drivable"),
+        ("lane", "has_lane", "lane_mask", n_lane, 255, lane_cm, "lane_cm", "n_lane"),
+    )
+
+    for step_idx, batch in enumerate(
+        _progress_iter(loader, total=total_batches, desc="Eval", enabled=show_progress)
+    ):
         if max_batches is not None and step_idx >= max_batches:
             break
 
-        images = batch["image"].to(device, non_blocking=True)
+        if use_cl:
+            images = batch["image"].to(device, memory_format=torch.channels_last, non_blocking=True)
+        else:
+            images = batch["image"].to(device, non_blocking=True)
         in_h, in_w = images.shape[-2:]
         use_native = bool(native_resolution and "native" in batch)
+        uniform_native = bool(use_native and len(set(batch["orig_sizes"])) == 1)
 
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
-            if use_native and len(set(batch["orig_sizes"])) == 1:
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
+            if uniform_native:
                 outputs = model(images, output_size=batch["orig_sizes"][0])
             else:
                 outputs = model(images)
@@ -114,6 +190,14 @@ def evaluate_multitask(
         batch_size = images.shape[0]
         n_images_total += batch_size
 
+        # Fast path: compute argmax once across the batch when logits already match target shape.
+        pre_preds: dict[str, torch.Tensor | None] = {}
+        for task_key, _, _, _, _, _, _, _ in dense_task_specs:
+            if not use_native or uniform_native:
+                pre_preds[task_key] = outputs[task_key].argmax(dim=1)
+            else:
+                pre_preds[task_key] = None
+
         det_preds_for_eval: list[dict] = []
         det_tgts_for_eval: list[dict] = []
 
@@ -124,66 +208,32 @@ def evaluate_multitask(
             for ax in domain_axes:
                 val = str(dom.get(ax, "undefined"))
                 if val not in domain_buckets[ax]:
-                    domain_buckets[ax][val] = _new_domain_bucket()
+                    domain_buckets[ax][val] = _new_domain_bucket(device)
                 domain_buckets[ax][val]["n_images"] += 1
 
-            # Dense task helper per sample
-            if bool(batch["has_seg"][i]):
-                tgt_seg = (
-                    batch["native"][i]["seg_mask"] if use_native else batch["seg_mask"][i]
-                )
-                logits_seg = outputs["seg"][i : i + 1]
-                if logits_seg.shape[-2:] != tgt_seg.shape[-2:]:
-                    logits_seg = F.interpolate(
-                        logits_seg, size=tgt_seg.shape[-2:], mode="bilinear", align_corners=False
-                    )
-                pred_seg = logits_seg.argmax(dim=1).squeeze(0).cpu().numpy()
-                tgt_seg_np = tgt_seg.cpu().numpy()
-                update_confusion_matrix(
-                    seg_cm, pred_seg, tgt_seg_np, n_seg, taxonomy.seg_ignore_index
-                )
-                for ax in domain_axes:
-                    bkt = domain_buckets[ax][str(dom.get(ax, "undefined"))]
-                    bkt["n_seg"] += 1
-                    update_confusion_matrix(
-                        bkt["seg_cm"], pred_seg, tgt_seg_np, n_seg, taxonomy.seg_ignore_index
-                    )
+            for task_key, flag_key, mask_key, n_cls, ign_idx, glob_cm, bkt_cm_key, bkt_cnt_key in dense_task_specs:
+                if not bool(batch[flag_key][i]):
+                    continue
+                tgt_t = (
+                    batch["native"][i][mask_key] if use_native else batch[mask_key][i]
+                ).to(device, non_blocking=True)
 
-            if bool(batch["has_drivable"][i]):
-                tgt_drv = (
-                    batch["native"][i]["drivable_mask"]
-                    if use_native
-                    else batch["drivable_mask"][i]
-                )
-                logits_drv = outputs["drivable"][i : i + 1]
-                if logits_drv.shape[-2:] != tgt_drv.shape[-2:]:
-                    logits_drv = F.interpolate(
-                        logits_drv, size=tgt_drv.shape[-2:], mode="bilinear", align_corners=False
-                    )
-                pred_drv = logits_drv.argmax(dim=1).squeeze(0).cpu().numpy()
-                tgt_drv_np = tgt_drv.cpu().numpy()
-                update_confusion_matrix(drv_cm, pred_drv, tgt_drv_np, n_drv, 255)
-                for ax in domain_axes:
-                    bkt = domain_buckets[ax][str(dom.get(ax, "undefined"))]
-                    bkt["n_drivable"] += 1
-                    update_confusion_matrix(bkt["drivable_cm"], pred_drv, tgt_drv_np, n_drv, 255)
+                batch_pred = pre_preds[task_key]
+                if batch_pred is not None and batch_pred.shape[-2:] == tgt_t.shape[-2:]:
+                    pred_t = batch_pred[i]
+                else:
+                    logits_i = outputs[task_key][i : i + 1]
+                    if logits_i.shape[-2:] != tgt_t.shape[-2:]:
+                        logits_i = F.interpolate(
+                            logits_i, size=tgt_t.shape[-2:], mode="bilinear", align_corners=False
+                        )
+                    pred_t = logits_i.argmax(dim=1).squeeze(0)
 
-            if bool(batch["has_lane"][i]):
-                tgt_lane = (
-                    batch["native"][i]["lane_mask"] if use_native else batch["lane_mask"][i]
-                )
-                logits_lane = outputs["lane"][i : i + 1]
-                if logits_lane.shape[-2:] != tgt_lane.shape[-2:]:
-                    logits_lane = F.interpolate(
-                        logits_lane, size=tgt_lane.shape[-2:], mode="bilinear", align_corners=False
-                    )
-                pred_lane = logits_lane.argmax(dim=1).squeeze(0).cpu().numpy()
-                tgt_lane_np = tgt_lane.cpu().numpy()
-                update_confusion_matrix(lane_cm, pred_lane, tgt_lane_np, n_lane, 255)
+                update_confusion_matrix_torch(glob_cm, pred_t, tgt_t, n_cls, ign_idx)
                 for ax in domain_axes:
                     bkt = domain_buckets[ax][str(dom.get(ax, "undefined"))]
-                    bkt["n_lane"] += 1
-                    update_confusion_matrix(bkt["lane_cm"], pred_lane, tgt_lane_np, n_lane, 255)
+                    bkt[bkt_cnt_key] += 1
+                    update_confusion_matrix_torch(bkt[bkt_cm_key], pred_t, tgt_t, n_cls, ign_idx)
 
             if bool(batch["has_det"][i]):
                 pred_i = det_preds_in[i]
@@ -220,9 +270,9 @@ def evaluate_multitask(
         if det_preds_for_eval:
             det_eval.update(det_preds_for_eval, det_tgts_for_eval)
 
-    seg_m = metrics_from_confusion_matrix(seg_cm)
-    drv_m = metrics_from_confusion_matrix(drv_cm)
-    lane_m = metrics_from_confusion_matrix(lane_cm)
+    seg_m = metrics_from_confusion_matrix(seg_cm.cpu().numpy())
+    drv_m = metrics_from_confusion_matrix(drv_cm.cpu().numpy())
+    lane_m = metrics_from_confusion_matrix(lane_cm.cpu().numpy())
     det_m = det_eval.compute()
 
     lane_fg_miou = _fg_miou(lane_m["iou_per_class"])
@@ -239,9 +289,9 @@ def evaluate_multitask(
     for ax, buckets in domain_buckets.items():
         domains_summary[ax] = {}
         for slice_name, bkt in sorted(buckets.items()):
-            s_res = metrics_from_confusion_matrix(bkt["seg_cm"])
-            d_res = metrics_from_confusion_matrix(bkt["drivable_cm"])
-            l_res = metrics_from_confusion_matrix(bkt["lane_cm"])
+            s_res = metrics_from_confusion_matrix(bkt["seg_cm"].cpu().numpy())
+            d_res = metrics_from_confusion_matrix(bkt["drivable_cm"].cpu().numpy())
+            l_res = metrics_from_confusion_matrix(bkt["lane_cm"].cpu().numpy())
             domains_summary[ax][slice_name] = {
                 "n_images": int(bkt["n_images"]),
                 "n_seg": int(bkt["n_seg"]),

@@ -36,6 +36,8 @@ class MultiTaskLoss(nn.Module):
             center_radius=float(lcfg.get("fcos_center_radius", 1.5)),
             focal_alpha=float(lcfg.get("focal_alpha", 0.25)),
             focal_gamma=float(lcfg.get("focal_gamma", 2.0)),
+            tl_loss_weight=float(lcfg.get("tl_loss_weight", 0.5)),
+            box_loss_weight=float(lcfg.get("box_loss_weight", 1.0)),
         )
         self.drivable_loss = DrivableLoss(num_classes=len(taxonomy.drivable_classes))
         self.lane_loss = LaneLoss(

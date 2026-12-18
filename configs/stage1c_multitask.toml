@@ -1,0 +1,50 @@
+[model]
+backbone = "convnext_tiny"
+pretrained = true
+fpn_channels = 256
+det_tower_convs = 4
+lane_upsample_2x = true
+norm_groups = 32
+
+[data]
+image_size = [384, 640]
+native_size = [720, 1280]
+lane_thickness = 8
+bezier_steps = 12
+hflip_prob = 0.5
+color_jitter_prob = 0.6
+scale_jitter = [0.7, 1.3]
+night_aug_prob = 0.25
+direct_rasterize = false
+
+[sampling]
+batch_size = 8
+seg_per_batch = 2
+
+[loss]
+weighting = "kendall"
+log_var_clamp = [-1.0, 1.0]
+fcos_scale_ranges = [[0, 64], [64, 160], [160, 10000]]
+fcos_center_radius = 1.5
+focal_gamma = 2.0
+focal_alpha = 0.25
+box_loss_weight = 2.0
+tl_loss_weight = 0.5
+
+[loss.fixed_weights]
+det = 1.0
+drivable = 1.0
+lane = 1.0
+seg = 1.0
+
+[training]
+seed = 42
+epochs = 24
+lr = 1.0e-4
+backbone_lr_multiplier = 0.2
+weight_decay = 0.01
+grad_clip = 5.0
+amp = true
+precision = "bf16"
+auto_hardware = true
+channels_last = true

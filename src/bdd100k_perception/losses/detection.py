@@ -178,6 +178,7 @@ class FCOSDetectionLoss(nn.Module):
         focal_alpha: float = 0.25,
         focal_gamma: float = 2.0,
         tl_loss_weight: float = 0.5,
+        box_loss_weight: float = 1.0,
     ) -> None:
         super().__init__()
         self.num_classes = int(num_classes)
@@ -188,6 +189,7 @@ class FCOSDetectionLoss(nn.Module):
         self.focal_alpha = float(focal_alpha)
         self.focal_gamma = float(focal_gamma)
         self.tl_loss_weight = float(tl_loss_weight)
+        self.box_loss_weight = float(box_loss_weight)
 
     def forward(
         self,
@@ -289,7 +291,12 @@ class FCOSDetectionLoss(nn.Module):
             ctr_loss = ctr_preds.sum() * 0.0
             tl_loss = tl_preds.sum() * 0.0
 
-        total_det = cls_loss + box_loss + ctr_loss + self.tl_loss_weight * tl_loss
+        total_det = (
+            cls_loss
+            + self.box_loss_weight * box_loss
+            + ctr_loss
+            + self.tl_loss_weight * tl_loss
+        )
         return {
             "loss": total_det,
             "cls_loss": cls_loss,

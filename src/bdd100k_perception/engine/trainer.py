@@ -11,9 +11,35 @@ from pathlib import Path
 import torch
 import torch.nn as nn
 
+try:
+    from tqdm.auto import tqdm
+except ImportError:  # pragma: no cover
+    tqdm = None
+
 from bdd100k_perception.config import TaxonomyConfig
 from bdd100k_perception.engine.checkpoint import load_checkpoint, save_checkpoint
 from bdd100k_perception.eval.evaluator import evaluate_multitask, sanitize_metrics_for_json
+
+
+def _resolve_train_precision(
+    precision: str | None,
+    use_amp: bool,
+    device: torch.device,
+) -> tuple[str, torch.dtype, bool]:
+    """Resolve effective autocast precision (``bf16``, ``fp16``, or ``fp32``)."""
+    if device.type != "cuda" or not use_amp:
+        return "fp32", torch.float32, False
+    mode = (precision or "fp16").lower()
+    if mode == "fp32":
+        return "fp32", torch.float32, False
+    if mode == "bf16":
+        if getattr(torch.cuda, "is_bf16_supported", lambda: False)():
+            return "bf16", torch.bfloat16, True
+        print("Warning: CUDA bf16 not supported on this GPU; falling back to fp16.")
+        return "fp16", torch.float16, True
+    if mode == "fp16":
+        return "fp16", torch.float16, True
+    raise ValueError(f"Unsupported training precision {precision!r}")
 
 
 def build_optimizer(
@@ -79,30 +105,60 @@ def train_one_epoch(
     epoch: int = 1,
     max_steps: int | None = None,
     log_interval: int = 50,
+    precision: str | None = None,
+    channels_last: bool = False,
+    show_progress: bool = False,
 ) -> dict:
-    """Run one training epoch with GradScaler-safe scheduler stepping."""
+    """Run one training epoch with bf16/fp16 autocast and sync-free metric accumulation."""
     model.train()
     criterion.train()
 
-    amp_enabled = bool(scaler is not None and device.type == "cuda")
+    if precision is not None:
+        _, amp_dtype, amp_enabled = _resolve_train_precision(
+            precision, use_amp=(precision != "fp32"), device=device
+        )
+    else:
+        amp_enabled = bool(scaler is not None and device.type == "cuda")
+        amp_dtype = torch.float16 if amp_enabled else torch.float32
+
+    use_cl = bool(channels_last and device.type == "cuda")
     all_params = [p for p in model.parameters() if p.requires_grad] + [
         p for p in criterion.parameters() if p.requires_grad
     ]
 
-    total_sum = 0.0
-    task_sums = {"det": 0.0, "drivable": 0.0, "lane": 0.0, "seg": 0.0}
+    total_sum_t = torch.zeros((), device=device, dtype=torch.float32)
+    task_sums_t = {
+        k: torch.zeros((), device=device, dtype=torch.float32)
+        for k in ("det", "drivable", "lane", "seg")
+    }
     task_counts = {"det": 0, "drivable": 0, "lane": 0, "seg": 0}
     steps_run = 0
     last_log_vars: dict[str, float] = {}
 
-    for step_idx, batch in enumerate(loader):
+    try:
+        total_batches = len(loader)
+        if max_steps is not None:
+            total_batches = min(total_batches, max_steps)
+    except TypeError:
+        total_batches = max_steps
+
+    iter_loader = (
+        tqdm(loader, total=total_batches, desc=f"Epoch {epoch:02d}", leave=False)
+        if (show_progress and tqdm is not None)
+        else loader
+    )
+
+    for step_idx, batch in enumerate(iter_loader):
         if max_steps is not None and step_idx >= max_steps:
             break
 
-        images = batch["image"].to(device, non_blocking=True)
+        if use_cl:
+            images = batch["image"].to(device, memory_format=torch.channels_last, non_blocking=True)
+        else:
+            images = batch["image"].to(device, non_blocking=True)
         optimizer.zero_grad(set_to_none=True)
 
-        with torch.amp.autocast(device_type=device.type, enabled=amp_enabled):
+        with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_enabled):
             outputs = model(images)
             loss_dict = criterion(outputs, batch)
             loss = loss_dict["total"]
@@ -125,17 +181,18 @@ def train_one_epoch(
             scheduler.step()
 
         steps_run += 1
-        total_sum += float(loss.detach())
-        for task in task_sums:
+        total_sum_t.add_(loss.detach().float())
+        for task in task_sums_t:
             if loss_dict["active"][task]:
-                task_sums[task] += float(loss_dict[task].detach())
+                task_sums_t[task].add_(loss_dict[task].detach().float())
                 task_counts[task] += 1
         last_log_vars = loss_dict.get("log_vars", {})
 
         if log_interval > 0 and (steps_run % log_interval == 0):
+            avg_tot = float(total_sum_t.item()) / steps_run
             print(
                 f"  [Epoch {epoch:02d} step {steps_run:04d}] "
-                f"total={total_sum / steps_run:.4f} "
+                f"total={avg_tot:.4f} "
                 f"det={loss_dict['det'].item():.3f} "
                 f"drv={loss_dict['drivable'].item():.3f} "
                 f"lane={loss_dict['lane'].item():.3f} "
@@ -145,18 +202,29 @@ def train_one_epoch(
     if steps_run == 0:
         raise RuntimeError("Training loader yielded 0 batches.")
 
+    total_sum = float(total_sum_t.item())
     return {
         "loss_total": total_sum / steps_run,
-        "loss_det": (task_sums["det"] / task_counts["det"]) if task_counts["det"] else float("nan"),
+        "loss_det": (
+            float(task_sums_t["det"].item()) / task_counts["det"]
+            if task_counts["det"]
+            else float("nan")
+        ),
         "loss_drivable": (
-            (task_sums["drivable"] / task_counts["drivable"])
+            float(task_sums_t["drivable"].item()) / task_counts["drivable"]
             if task_counts["drivable"]
             else float("nan")
         ),
         "loss_lane": (
-            (task_sums["lane"] / task_counts["lane"]) if task_counts["lane"] else float("nan")
+            float(task_sums_t["lane"].item()) / task_counts["lane"]
+            if task_counts["lane"]
+            else float("nan")
         ),
-        "loss_seg": (task_sums["seg"] / task_counts["seg"]) if task_counts["seg"] else float("nan"),
+        "loss_seg": (
+            float(task_sums_t["seg"].item()) / task_counts["seg"]
+            if task_counts["seg"]
+            else float("nan")
+        ),
         "steps": steps_run,
         "lr_backbone": float(optimizer.param_groups[0]["lr"]),
         "lr_heads": float(optimizer.param_groups[1]["lr"]),
@@ -193,6 +261,10 @@ def fit(
     max_val_batches: int | None = None,
     native_val: bool = True,
     log_interval: int = 50,
+    precision: str | None = None,
+    channels_last: bool | None = None,
+    compile_model: bool = False,
+    show_progress: bool = False,
 ) -> dict:
     """Full multi-task training and validation loop with resume and best checkpointing."""
     run_dir = Path(run_dir).resolve()
@@ -202,7 +274,19 @@ def fit(
     tcfg = cfg["training"]
     num_epochs = int(tcfg["epochs"])
     grad_clip = float(tcfg.get("grad_clip", 5.0))
-    use_amp = bool(tcfg.get("amp", True) and device.type == "cuda")
+    use_amp_cfg = bool(tcfg.get("amp", True))
+    req_precision = precision or tcfg.get("precision", "fp16" if use_amp_cfg else "fp32")
+    eff_precision, _, amp_enabled = _resolve_train_precision(
+        req_precision, use_amp=use_amp_cfg, device=device
+    )
+
+    eff_channels_last = (
+        bool(channels_last)
+        if channels_last is not None
+        else bool(tcfg.get("channels_last", False))
+    ) and (device.type == "cuda")
+    if eff_channels_last:
+        model = model.to(memory_format=torch.channels_last)
 
     steps_per_epoch = (
         min(len(train_loader), max_steps_per_epoch)
@@ -213,12 +297,15 @@ def fit(
 
     optimizer = build_optimizer(model, criterion, cfg)
     scheduler = build_scheduler(optimizer, cfg, total_steps=total_steps)
-    scaler = torch.amp.GradScaler("cuda") if use_amp else None
+    scaler = torch.amp.GradScaler("cuda") if (eff_precision == "fp16" and amp_enabled) else None
 
     effective_cfg = {
         "saved_at_utc": datetime.now(timezone.utc).isoformat(),
         "device": str(device),
-        "amp": use_amp,
+        "amp": amp_enabled,
+        "precision": eff_precision,
+        "channels_last": eff_channels_last,
+        "compile_model": bool(compile_model and device.type == "cuda"),
         "total_steps": total_steps,
         "config": cfg,
     }
@@ -243,10 +330,24 @@ def fit(
         start_epoch = ckpt_meta["epoch"] + 1
         global_step = ckpt_meta["global_step"]
         best_score = ckpt_meta["best_score"]
+        ckpt_bs = ckpt_meta["config"].get("sampling", {}).get("batch_size")
+        cur_bs = cfg.get("sampling", {}).get("batch_size")
+        if ckpt_bs is not None and cur_bs is not None and ckpt_bs != cur_bs:
+            print(
+                f"Warning: resumed batch_size={cur_bs} differs from checkpoint batch_size={ckpt_bs}; "
+                "scheduler state retains checkpoint step schedule."
+            )
         print(
             f"Resumed from {resume_path} at epoch {start_epoch} "
             f"(global_step={global_step}, best_score={best_score:.4f})"
         )
+
+    if compile_model and device.type == "cuda" and hasattr(torch, "compile"):
+        try:
+            model = torch.compile(model)
+            print("Enabled torch.compile(model) for training & evaluation.")
+        except Exception as exc:  # pragma: no cover
+            print(f"Warning: torch.compile failed ({exc}); continuing in eager mode.")
 
     history: list[dict] = []
     history_path = run_dir / "history.jsonl"
@@ -269,6 +370,9 @@ def fit(
             epoch=epoch,
             max_steps=max_steps_per_epoch,
             log_interval=log_interval,
+            precision=eff_precision,
+            channels_last=eff_channels_last,
+            show_progress=show_progress,
         )
         global_step += train_metrics["steps"]
 
@@ -279,7 +383,10 @@ def fit(
             device,
             native_resolution=native_val,
             max_batches=max_val_batches,
-            use_amp=use_amp,
+            use_amp=amp_enabled,
+            precision=eff_precision,
+            channels_last=eff_channels_last,
+            show_progress=show_progress,
         )
 
         score = float(val_metrics["composite_score"])

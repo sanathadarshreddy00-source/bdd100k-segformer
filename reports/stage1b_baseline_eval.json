@@ -1,0 +1,272 @@
+{
+  "n_images": 11000,
+  "native_resolution": 1,
+  "composite_score": 0.5759759298497817,
+  "seg": {
+    "miou": 0.5879891407467027,
+    "pixel_acc": 0.9212286786572269,
+    "mean_acc": 0.6875900001171663,
+    "iou_per_class": {
+      "road": 0.9312170816603114,
+      "sidewalk": 0.6466861857032106,
+      "building": 0.823494171720422,
+      "wall": 0.3246520941032259,
+      "fence": 0.4695449853776019,
+      "pole": 0.4307350087671701,
+      "traffic light": 0.5347324717933595,
+      "traffic sign": 0.4868003604486056,
+      "vegetation": 0.843994345232291,
+      "terrain": 0.48629719104685815,
+      "sky": 0.938971370968699,
+      "person": 0.6084990198134984,
+      "rider": 0.4145761512926608,
+      "car": 0.890103205758465,
+      "truck": 0.6120369976207607,
+      "bus": 0.7703036658872752,
+      "train": 0.0,
+      "motorcycle": 0.5551674311496198,
+      "bicycle": 0.40398193584331543
+    }
+  },
+  "drivable": {
+    "miou": 0.8479534850665752,
+    "fg_miou": 0.7851969329880361,
+    "pixel_acc": 0.9708216344401042,
+    "iou_per_class": {
+      "background": 0.9734665892236531,
+      "direct": 0.842102664622085,
+      "alternative": 0.7282912013539871
+    }
+  },
+  "lane": {
+    "miou": 0.6169681692048905,
+    "fg_miou": 0.49364016765337215,
+    "pixel_acc": 0.9864031315104167,
+    "iou_per_class": {
+      "background": 0.986952173859446,
+      "lane_divider": 0.5631158826514105,
+      "road_curb": 0.411202748589032,
+      "crosswalk": 0.5066018717196737
+    }
+  },
+  "det": {
+    "map50": 0.37432092593247684,
+    "map75": 0.16120334491309268,
+    "ap50_per_class": {
+      "person": 0.43486247159338887,
+      "rider": 0.3150214260985119,
+      "car": 0.6405659836150324,
+      "truck": 0.4746649703430998,
+      "bus": 0.4814626326709949,
+      "train": 0.0,
+      "motor": 0.2805644453979891,
+      "bike": 0.33490758736704423,
+      "traffic light": 0.352798442412635,
+      "traffic sign": 0.42836129982607274
+    },
+    "gt_count_per_class": {
+      "person": 13262,
+      "rider": 649,
+      "car": 102506,
+      "truck": 4245,
+      "bus": 1597,
+      "train": 15,
+      "motor": 452,
+      "bike": 1007,
+      "traffic light": 26885,
+      "traffic sign": 34908
+    },
+    "tl_color_acc": 0.9216409484380881,
+    "tl_matched_count": 13285,
+    "total_gt_boxes": 185526,
+    "total_pred_boxes": 560215
+  },
+  "domains": {
+    "timeofday": {
+      "dawn/dusk": {
+        "n_images": 778,
+        "n_seg": 55,
+        "n_drivable": 778,
+        "n_lane": 778,
+        "n_det": 778,
+        "seg_miou": 0.486732944667543,
+        "drivable_miou": 0.8513731410589772,
+        "lane_fg_miou": 0.4944305763811498
+      },
+      "daytime": {
+        "n_images": 5258,
+        "n_seg": 376,
+        "n_drivable": 5258,
+        "n_lane": 5258,
+        "n_det": 5258,
+        "seg_miou": 0.5612243670801005,
+        "drivable_miou": 0.8502642058122988,
+        "lane_fg_miou": 0.508808476294243
+      },
+      "night": {
+        "n_images": 3929,
+        "n_seg": 22,
+        "n_drivable": 3929,
+        "n_lane": 3929,
+        "n_det": 3929,
+        "seg_miou": 0.3501668254729436,
+        "drivable_miou": 0.8441994194910802,
+        "lane_fg_miou": 0.47244260144488043
+      },
+      "undefined": {
+        "n_images": 1035,
+        "n_seg": 1001,
+        "n_drivable": 35,
+        "n_lane": 35,
+        "n_det": 35,
+        "seg_miou": 0.6099192156640334,
+        "drivable_miou": 0.8615949816268267,
+        "lane_fg_miou": 0.36217324785351424
+      }
+    },
+    "weather": {
+      "clear": {
+        "n_images": 5346,
+        "n_seg": 165,
+        "n_drivable": 5346,
+        "n_lane": 5346,
+        "n_det": 5346,
+        "seg_miou": 0.5137215920324918,
+        "drivable_miou": 0.8546466989008966,
+        "lane_fg_miou": 0.4893054220061946
+      },
+      "foggy": {
+        "n_images": 13,
+        "n_seg": 0,
+        "n_drivable": 13,
+        "n_lane": 13,
+        "n_det": 13,
+        "seg_miou": null,
+        "drivable_miou": 0.7606231162660541,
+        "lane_fg_miou": 0.3991619892399396
+      },
+      "overcast": {
+        "n_images": 1239,
+        "n_seg": 88,
+        "n_drivable": 1239,
+        "n_lane": 1239,
+        "n_det": 1239,
+        "seg_miou": 0.5380253648569875,
+        "drivable_miou": 0.8629766361655892,
+        "lane_fg_miou": 0.5234927642972229
+      },
+      "partly cloudy": {
+        "n_images": 738,
+        "n_seg": 45,
+        "n_drivable": 738,
+        "n_lane": 738,
+        "n_det": 738,
+        "seg_miou": 0.5145732063305863,
+        "drivable_miou": 0.8398739376359962,
+        "lane_fg_miou": 0.5167206836795896
+      },
+      "rainy": {
+        "n_images": 738,
+        "n_seg": 38,
+        "n_drivable": 738,
+        "n_lane": 738,
+        "n_det": 738,
+        "seg_miou": 0.5694089206796042,
+        "drivable_miou": 0.805289058770414,
+        "lane_fg_miou": 0.4550898984397475
+      },
+      "snowy": {
+        "n_images": 769,
+        "n_seg": 32,
+        "n_drivable": 769,
+        "n_lane": 769,
+        "n_det": 769,
+        "seg_miou": 0.4702590525376001,
+        "drivable_miou": 0.7975424407761822,
+        "lane_fg_miou": 0.4310515766031022
+      },
+      "undefined": {
+        "n_images": 2157,
+        "n_seg": 1086,
+        "n_drivable": 1157,
+        "n_lane": 1157,
+        "n_det": 1157,
+        "seg_miou": 0.6078320370026224,
+        "drivable_miou": 0.8515917762836819,
+        "lane_fg_miou": 0.5119473036097787
+      }
+    },
+    "scene": {
+      "city street": {
+        "n_images": 6112,
+        "n_seg": 254,
+        "n_drivable": 6112,
+        "n_lane": 6112,
+        "n_det": 6112,
+        "seg_miou": 0.5263682260849039,
+        "drivable_miou": 0.8367373786763862,
+        "lane_fg_miou": 0.49282482757598817
+      },
+      "gas stations": {
+        "n_images": 7,
+        "n_seg": 0,
+        "n_drivable": 7,
+        "n_lane": 7,
+        "n_det": 7,
+        "seg_miou": null,
+        "drivable_miou": 0.8536764171853853,
+        "lane_fg_miou": 0.12100067495977762
+      },
+      "highway": {
+        "n_images": 2499,
+        "n_seg": 112,
+        "n_drivable": 2499,
+        "n_lane": 2499,
+        "n_det": 2499,
+        "seg_miou": 0.5293922841690011,
+        "drivable_miou": 0.8722192626056825,
+        "lane_fg_miou": 0.489146360613661
+      },
+      "parking lot": {
+        "n_images": 49,
+        "n_seg": 2,
+        "n_drivable": 49,
+        "n_lane": 49,
+        "n_det": 49,
+        "seg_miou": 0.4867397463252372,
+        "drivable_miou": 0.6407456118088523,
+        "lane_fg_miou": 0.40097599776125775
+      },
+      "residential": {
+        "n_images": 1253,
+        "n_seg": 85,
+        "n_drivable": 1253,
+        "n_lane": 1253,
+        "n_det": 1253,
+        "seg_miou": 0.518520030857304,
+        "drivable_miou": 0.8288456678209649,
+        "lane_fg_miou": 0.49573421710266974
+      },
+      "tunnel": {
+        "n_images": 27,
+        "n_seg": 1,
+        "n_drivable": 27,
+        "n_lane": 27,
+        "n_det": 27,
+        "seg_miou": 0.35578841470143285,
+        "drivable_miou": 0.874243241080372,
+        "lane_fg_miou": 0.49322366441701143
+      },
+      "undefined": {
+        "n_images": 1053,
+        "n_seg": 1000,
+        "n_drivable": 53,
+        "n_lane": 53,
+        "n_det": 53,
+        "seg_miou": 0.6099201949131811,
+        "drivable_miou": 0.7483973374345269,
+        "lane_fg_miou": 0.36402390882572516
+      }
+    }
+  }
+}

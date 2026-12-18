@@ -22,5 +22,6 @@ def build_model(cfg: dict, taxonomy: TaxonomyConfig) -> MultiTaskDrivingNet:
         num_det_classes=len(taxonomy.detection_classes),
         num_tl_colors=len(taxonomy.traffic_light_colors),
         det_tower_convs=int(mcfg.get("det_tower_convs", 2)),
+        lane_upsample_2x=bool(mcfg.get("lane_upsample_2x", False)),
         norm_groups=int(mcfg.get("norm_groups", 32)),
     )

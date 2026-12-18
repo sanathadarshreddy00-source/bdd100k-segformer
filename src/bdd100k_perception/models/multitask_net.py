@@ -22,6 +22,7 @@ class MultiTaskDrivingNet(nn.Module):
         num_det_classes: int = 10,
         num_tl_colors: int = 4,
         det_tower_convs: int = 2,
+        lane_upsample_2x: bool = False,
         norm_groups: int = 32,
     ) -> None:
         super().__init__()
@@ -45,6 +46,7 @@ class MultiTaskDrivingNet(nn.Module):
             in_channels=fpn_channels,
             num_classes=num_lane_classes,
             norm_groups=norm_groups,
+            upsample_2x=lane_upsample_2x,
         )
         self.det_head = AnchorFreeDetHead(
             in_channels=fpn_channels,
