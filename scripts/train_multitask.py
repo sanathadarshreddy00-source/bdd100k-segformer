@@ -97,6 +97,7 @@ def main() -> None:
         bezier_steps=int(cfg["data"]["bezier_steps"]),
         return_native_masks=not args.no_native_val,
         limit=args.limit_val,
+        order="interleaved",
     )
 
     sampler = TaskBalancedBatchSampler(

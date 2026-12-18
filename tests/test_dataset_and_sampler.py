@@ -168,3 +168,24 @@ def test_task_balanced_batch_sampler_guarantees_seg_and_determinism(tmp_path: Pa
         assert len(b) == 4
         seg_count = sum(1 for idx in b if train_ds.has_seg_flags[idx])
         assert seg_count == 1
+
+
+def test_dataset_interleaved_order_is_deterministic_and_complete(tmp_path: Path):
+    ds_paths = _make_synthetic_bdd(tmp_path)
+    taxonomy = load_taxonomy()
+
+    ds_stem = BDD100KMultiTaskDataset(ds_paths, taxonomy, split="train", order="stem")
+    ds_inter_a = BDD100KMultiTaskDataset(ds_paths, taxonomy, split="train", order="interleaved")
+    ds_inter_b = BDD100KMultiTaskDataset(ds_paths, taxonomy, split="train", order="interleaved")
+
+    stems_stem = [s.stem for s in ds_stem.samples]
+    stems_a = [s.stem for s in ds_inter_a.samples]
+    stems_b = [s.stem for s in ds_inter_b.samples]
+
+    assert stems_a == stems_b
+    assert set(stems_a) == set(stems_stem)
+    assert stems_a != stems_stem
+
+    # Limit with interleaved returns a slice of the interleaved list
+    ds_lim = BDD100KMultiTaskDataset(ds_paths, taxonomy, split="train", order="interleaved", limit=4)
+    assert [s.stem for s in ds_lim.samples] == stems_a[:4]

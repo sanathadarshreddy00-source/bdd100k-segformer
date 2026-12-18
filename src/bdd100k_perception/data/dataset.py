@@ -49,9 +49,12 @@ class BDD100KMultiTaskDataset(Dataset):
         return_native_masks: bool = False,
         db_path: Path | None = None,
         limit: int | None = None,
+        order: str = "stem",
     ) -> None:
         if split_column not in _ALLOWED_SPLIT_COLS:
             raise ValueError(f"Unsupported split_column {split_column!r}")
+        if order not in ("stem", "interleaved"):
+            raise ValueError(f"Unsupported order {order!r}; choose 'stem' or 'interleaved'")
 
         self.paths = paths
         self.taxonomy = taxonomy
@@ -61,6 +64,7 @@ class BDD100KMultiTaskDataset(Dataset):
         self.lane_thickness = int(lane_thickness)
         self.bezier_steps = int(bezier_steps)
         self.return_native_masks = bool(return_native_masks)
+        self.order = order
         self.db_path = (db_path or paths.index_db).resolve()
 
         self._det_map = taxonomy.detection_class_to_id
@@ -80,7 +84,7 @@ class BDD100KMultiTaskDataset(Dataset):
             ORDER BY stem
         """
         params: list = [split]
-        if limit is not None:
+        if limit is not None and order == "stem":
             query += " LIMIT ?"
             params.append(int(limit))
 
@@ -90,7 +94,7 @@ class BDD100KMultiTaskDataset(Dataset):
         finally:
             conn.close()
 
-        self.samples = [
+        samples = [
             _SampleMeta(
                 stem=r[0],
                 img_100k_relpath=r[1],
@@ -107,6 +111,13 @@ class BDD100KMultiTaskDataset(Dataset):
             )
             for r in rows
         ]
+        if order == "interleaved" and len(samples) > 1:
+            perm = np.random.default_rng(0).permutation(len(samples))
+            samples = [samples[int(i)] for i in perm]
+        if limit is not None and order == "interleaved":
+            samples = samples[: int(limit)]
+
+        self.samples = samples
         self.has_seg_flags = [s.has_seg for s in self.samples]
         self.has_100k_flags = [s.has_100k_labels for s in self.samples]
 

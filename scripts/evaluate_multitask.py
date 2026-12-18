@@ -61,6 +61,7 @@ def main() -> None:
         lane_thickness=int(cfg["data"]["lane_thickness"]),
         bezier_steps=int(cfg["data"]["bezier_steps"]),
         return_native_masks=not args.no_native,
+        order="interleaved",
     )
     val_loader = DataLoader(
         val_ds,
