@@ -119,4 +119,7 @@ Agents: read this before starting work and append a new `ADR-NNN` entry (`Date`,
      - Learned 2x upsample refinement (`lane_upsample_2x = true` on `lane_head` only) to sharpen thin lane markings and curbs.
      - Tighter Kendall uncertainty clamp (`log_var_clamp = [-1.0, 1.0]`) so easy dense tasks stop crowding out detection gradients.
   3. **Strict Backward Compatibility:** Keep `configs/stage1_multitask.toml` unchanged and keep `lane_upsample_2x = false` / `det_tower_convs = 2` as defaults so Stage 1B `weights/best.pt` loads cleanly with `strict=True`.
+  4. **Host-RAM & IPC Budgeting (2026-12-19 fix):**
+     - Pass `seg_mask`, `drivable_mask`, and `lane_mask` (including `native_payload`) as `torch.uint8` across DataLoader workers (**8x smaller** than `int64`: native `720x1280` drops from `22.1 MB/img` to `2.76 MB/img`), casting to `int64` on GPU inside losses and `update_confusion_matrix_torch`.
+     - Detect effective system RAM (Linux `/proc/meminfo` + cgroup limits; Windows `GlobalMemoryStatusEx`) in `hardware.py` and bound `num_workers`, `val_workers`, `prefetch_factor`, `val_prefetch_factor`, and `val_batch_size` by host RAM tier (`<16 / <32 / <64 / >=64 GB`) while keeping training `batch_size` driven by GPU VRAM.
 

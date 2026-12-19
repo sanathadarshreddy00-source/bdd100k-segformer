@@ -43,11 +43,14 @@ def test_select_hardware_profile_tiers() -> None:
         cpu_count=2,
         bf16_supported=False,
         has_cuda=True,
+        system_ram_gb=12.7,
     )
     assert t4.precision == "fp16"
     assert t4.use_tf32 is False
     assert t4.batch_size == 8
-    assert t4.val_batch_size == 16
+    assert t4.val_batch_size == 8
+    assert t4.num_workers == 2
+    assert t4.val_workers == 2
     assert math.isclose(t4.lr_scale, 1.0, rel_tol=1e-4)
     assert t4.compile_model is False
 
@@ -58,14 +61,17 @@ def test_select_hardware_profile_tiers() -> None:
         cpu_count=8,
         bf16_supported=True,
         has_cuda=True,
+        system_ram_gb=53.0,
     )
     assert l4.precision == "bf16"
     assert l4.use_tf32 is True
     assert l4.batch_size == 16
-    assert l4.val_batch_size == 32
+    assert l4.val_batch_size == 24
+    assert l4.num_workers == 6
+    assert l4.val_workers == 4
     assert math.isclose(l4.lr_scale, math.sqrt(2.0), rel_tol=1e-3)
     assert l4.compile_model is True
-    assert l4.prefetch_factor == 4
+    assert l4.prefetch_factor == 2
 
     a100_40 = select_hardware_profile(
         device_name="NVIDIA A100-SXM4-40GB",
@@ -74,10 +80,14 @@ def test_select_hardware_profile_tiers() -> None:
         cpu_count=12,
         bf16_supported=True,
         has_cuda=True,
+        system_ram_gb=83.5,
     )
     assert a100_40.batch_size == 24
-    assert a100_40.val_batch_size == 48
+    assert a100_40.val_batch_size == 32
     assert a100_40.num_workers == 8
+    assert a100_40.val_workers == 4
+    assert a100_40.prefetch_factor == 3
+    assert a100_40.val_prefetch_factor == 2
 
     a100_80 = select_hardware_profile(
         device_name="NVIDIA A100-SXM4-80GB",
@@ -86,9 +96,113 @@ def test_select_hardware_profile_tiers() -> None:
         cpu_count=12,
         bf16_supported=True,
         has_cuda=True,
+        system_ram_gb=160.0,
     )
     assert a100_80.batch_size == 32
+    assert a100_80.val_batch_size == 32
     assert a100_80.lr_scale == 2.0
+
+
+def test_select_hardware_profile_ram_caps() -> None:
+    base_kw = dict(
+        device_name="NVIDIA A100-SXM4-40GB",
+        vram_gb=39.6,
+        compute_capability=(8, 0),
+        cpu_count=12,
+        bf16_supported=True,
+        has_cuda=True,
+    )
+    r12 = select_hardware_profile(system_ram_gb=12.0, **base_kw)
+    assert (r12.num_workers, r12.val_workers, r12.prefetch_factor, r12.val_batch_size) == (2, 2, 2, 8)
+    assert r12.batch_size == 24  # training batch_size remains VRAM-driven
+
+    r24 = select_hardware_profile(system_ram_gb=24.0, **base_kw)
+    assert (r24.num_workers, r24.val_workers, r24.prefetch_factor, r24.val_batch_size) == (4, 2, 2, 16)
+
+    r50 = select_hardware_profile(system_ram_gb=50.0, **base_kw)
+    assert (r50.num_workers, r50.val_workers, r50.prefetch_factor, r50.val_batch_size) == (6, 4, 2, 24)
+
+    r80 = select_hardware_profile(system_ram_gb=80.0, **base_kw)
+    assert (r80.num_workers, r80.val_workers, r80.prefetch_factor, r80.val_batch_size) == (8, 4, 3, 32)
+    assert r80.val_prefetch_factor == 2
+
+
+def test_uint8_masks_through_loss_and_confusion_matrix() -> None:
+    img = np.full((64, 96, 3), 100, dtype=np.uint8)
+    seg = np.full((64, 96), 255, dtype=np.uint8)
+    seg[10:40, 20:60] = 5
+    drv = np.zeros((64, 96), dtype=np.uint8)
+    drv[30:60, 10:70] = 1
+    lane = np.zeros((64, 96), dtype=np.uint8)
+    lane[20:50, 40:44] = 2
+
+    tf = MultiTaskTransform(target_hw=(64, 96), is_train=False)
+    sample = tf(
+        img,
+        seg,
+        drv,
+        lane,
+        np.zeros((0, 4), dtype=np.float32),
+        np.zeros((0,), dtype=np.int64),
+        np.zeros((0,), dtype=np.int64),
+    )
+    assert sample["seg_mask"].dtype == torch.uint8
+    assert sample["drivable_mask"].dtype == torch.uint8
+    assert sample["lane_mask"].dtype == torch.uint8
+
+    # Confusion matrix matches identically for uint8 vs int64 (including ignore_index=255)
+    preds = torch.randint(0, 19, (1, 64, 96), dtype=torch.int64)
+    cm_u8 = torch.zeros((19, 19), dtype=torch.int64)
+    cm_i64 = torch.zeros((19, 19), dtype=torch.int64)
+    update_confusion_matrix_torch(cm_u8, preds, sample["seg_mask"].unsqueeze(0), 19, 255)
+    update_confusion_matrix_torch(cm_i64, preds, sample["seg_mask"].unsqueeze(0).long(), 19, 255)
+    assert torch.equal(cm_u8, cm_i64)
+    assert int(cm_u8.sum().item()) == 30 * 40
+
+    # MultiTaskLoss matches identically for uint8 vs int64 targets
+    taxonomy = load_taxonomy(project_root=_ROOT)
+    cfg = load_stage1_config(_ROOT / "configs" / "stage1c_multitask.toml", project_root=_ROOT)
+    criterion = MultiTaskLoss(cfg, taxonomy)
+    torch.manual_seed(0)
+    outputs = {
+        "seg": torch.randn(1, 19, 64, 96),
+        "drivable": torch.randn(1, 3, 64, 96),
+        "lane": torch.randn(1, 4, 64, 96),
+        "det": {
+            "cls_logits": [torch.randn(1, 10, 8, 12)],
+            "box_reg": [torch.rand(1, 4, 8, 12)],
+            "centerness": [torch.randn(1, 1, 8, 12)],
+            "tl_color_logits": [torch.randn(1, 4, 8, 12)],
+        },
+    }
+    base_batch = {
+        "boxes": [torch.zeros((0, 4), dtype=torch.float32)],
+        "box_labels": [torch.zeros((0,), dtype=torch.long)],
+        "tl_colors": [torch.zeros((0,), dtype=torch.long)],
+        "has_det": torch.tensor([False]),
+        "has_drivable": torch.tensor([True]),
+        "has_lane": torch.tensor([True]),
+        "has_seg": torch.tensor([True]),
+    }
+    loss_u8 = criterion(
+        outputs,
+        {
+            **base_batch,
+            "seg_mask": sample["seg_mask"].unsqueeze(0),
+            "drivable_mask": sample["drivable_mask"].unsqueeze(0),
+            "lane_mask": sample["lane_mask"].unsqueeze(0),
+        },
+    )
+    loss_i64 = criterion(
+        outputs,
+        {
+            **base_batch,
+            "seg_mask": sample["seg_mask"].unsqueeze(0).long(),
+            "drivable_mask": sample["drivable_mask"].unsqueeze(0).long(),
+            "lane_mask": sample["lane_mask"].unsqueeze(0).long(),
+        },
+    )
+    assert torch.allclose(loss_u8["total"], loss_i64["total"])
 
 
 def test_select_hardware_profile_windows_spawn_cap() -> None:

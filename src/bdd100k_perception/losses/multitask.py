@@ -75,7 +75,9 @@ class MultiTaskLoss(nn.Module):
             else:
                 active[name] = True
                 t_idx = idx if targets.device == device else idx.to(device=targets.device)
-                raw_losses[name] = loss_fn(logits[idx], targets[t_idx].to(device=device))
+                raw_losses[name] = loss_fn(
+                    logits[idx], targets[t_idx].to(device=device, non_blocking=True).long()
+                )
 
         # Sparse detection task: slice per-level output tensors & annotation lists.
         det_idx = torch.nonzero(batch["has_det"].to(device=device), as_tuple=True)[0]

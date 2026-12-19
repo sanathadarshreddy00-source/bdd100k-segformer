@@ -65,12 +65,12 @@ def main() -> None:
     workers = (
         args.workers
         if args.workers is not None
-        else (hw_profile.num_workers if args.auto_hardware else 0)
+        else (hw_profile.val_workers if args.auto_hardware else 0)
     )
     prefetch_factor = (
         args.prefetch_factor
         if args.prefetch_factor is not None
-        else (hw_profile.prefetch_factor if args.auto_hardware else 2)
+        else (hw_profile.val_prefetch_factor if args.auto_hardware else 2)
     )
     if args.no_amp:
         precision = "fp32"

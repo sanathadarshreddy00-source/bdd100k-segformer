@@ -212,9 +212,9 @@ class MultiTaskTransform:
 
         return {
             "image": img_tensor,
-            "seg_mask": torch.from_numpy(np.ascontiguousarray(seg_mask)).long(),
-            "drivable_mask": torch.from_numpy(np.ascontiguousarray(drivable_mask)).long(),
-            "lane_mask": torch.from_numpy(np.ascontiguousarray(lane_mask)).long(),
+            "seg_mask": torch.from_numpy(np.ascontiguousarray(seg_mask)).to(torch.uint8),
+            "drivable_mask": torch.from_numpy(np.ascontiguousarray(drivable_mask)).to(torch.uint8),
+            "lane_mask": torch.from_numpy(np.ascontiguousarray(lane_mask)).to(torch.uint8),
             "boxes": torch.from_numpy(np.ascontiguousarray(boxes_out)).float(),
             "box_labels": torch.from_numpy(np.ascontiguousarray(labels_out)).long(),
             "tl_colors": torch.from_numpy(np.ascontiguousarray(tl_out)).long(),

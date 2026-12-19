@@ -12,6 +12,8 @@ def _masked_cross_entropy(
     ignore_index: int = 255,
 ) -> torch.Tensor:
     """NaN-safe masked cross-entropy without GPU-CPU syncs."""
+    if targets.dtype != torch.long:
+        targets = targets.long()
     valid = (targets != ignore_index) & (targets >= 0) & (targets < logits.shape[1])
     safe_targets = torch.where(valid, targets, torch.zeros_like(targets))
     ce = F.cross_entropy(logits, safe_targets, reduction="none")
@@ -36,6 +38,8 @@ class SoftDiceLoss(nn.Module):
         self.smooth = float(smooth)
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        if targets.dtype != torch.long:
+            targets = targets.long()
         probs = F.softmax(logits.float(), dim=1)
         valid = (targets != self.ignore_index) & (targets >= 0) & (targets < self.num_classes)
         safe_targets = torch.where(valid, targets, torch.zeros_like(targets))
@@ -77,6 +81,8 @@ class MultiClassFocalLoss(nn.Module):
         self.ignore_index = int(ignore_index)
 
     def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        if targets.dtype != torch.long:
+            targets = targets.long()
         num_classes = logits.shape[1]
         valid = (targets != self.ignore_index) & (targets >= 0) & (targets < num_classes)
         safe_targets = torch.where(valid, targets, torch.zeros_like(targets))

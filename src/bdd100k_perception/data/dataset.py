@@ -244,9 +244,9 @@ class BDD100KMultiTaskDataset(Dataset):
         native_payload = None
         if self.return_native_masks:
             native_payload = {
-                "seg_mask": torch.from_numpy(seg_mask.copy()).long(),
-                "drivable_mask": torch.from_numpy(drivable_mask.copy()).long(),
-                "lane_mask": torch.from_numpy(lane_mask.copy()).long(),
+                "seg_mask": torch.from_numpy(seg_mask.copy()).to(torch.uint8),
+                "drivable_mask": torch.from_numpy(drivable_mask.copy()).to(torch.uint8),
+                "lane_mask": torch.from_numpy(lane_mask.copy()).to(torch.uint8),
                 "boxes": torch.from_numpy(boxes.copy()).float(),
                 "box_labels": torch.from_numpy(box_labels.copy()).long(),
                 "tl_colors": torch.from_numpy(tl_colors.copy()).long(),
@@ -265,9 +265,9 @@ class BDD100KMultiTaskDataset(Dataset):
         else:
             out = {
                 "image": torch.from_numpy(image.transpose(2, 0, 1)).float() / 255.0,
-                "seg_mask": torch.from_numpy(seg_mask).long(),
-                "drivable_mask": torch.from_numpy(drivable_mask).long(),
-                "lane_mask": torch.from_numpy(lane_mask).long(),
+                "seg_mask": torch.from_numpy(seg_mask).to(torch.uint8),
+                "drivable_mask": torch.from_numpy(drivable_mask).to(torch.uint8),
+                "lane_mask": torch.from_numpy(lane_mask).to(torch.uint8),
                 "boxes": torch.from_numpy(boxes).float(),
                 "box_labels": torch.from_numpy(box_labels).long(),
                 "tl_colors": torch.from_numpy(tl_colors).long(),

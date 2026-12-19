@@ -113,6 +113,11 @@ def main() -> None:
         if args.workers is not None
         else (hw_profile.num_workers if auto_hw else 0)
     )
+    val_workers = (
+        args.workers
+        if args.workers is not None
+        else (hw_profile.val_workers if auto_hw else 0)
+    )
     val_batch_size = (
         args.val_batch_size
         if args.val_batch_size is not None
@@ -122,6 +127,11 @@ def main() -> None:
         args.prefetch_factor
         if args.prefetch_factor is not None
         else (hw_profile.prefetch_factor if auto_hw else 2)
+    )
+    val_prefetch_factor = (
+        args.prefetch_factor
+        if args.prefetch_factor is not None
+        else (hw_profile.val_prefetch_factor if auto_hw else 2)
     )
     if args.no_channels_last:
         channels_last = False
@@ -185,14 +195,15 @@ def main() -> None:
         "collate_fn": multitask_collate_fn,
     }
     val_loader_kw = {
-        "num_workers": workers,
+        "num_workers": val_workers,
         "pin_memory": pin,
         "persistent_workers": False,
         "collate_fn": multitask_collate_fn,
     }
     if workers > 0:
         train_loader_kw["prefetch_factor"] = prefetch_factor
-        val_loader_kw["prefetch_factor"] = prefetch_factor
+    if val_workers > 0:
+        val_loader_kw["prefetch_factor"] = val_prefetch_factor
 
     train_loader = DataLoader(train_ds, batch_sampler=sampler, **train_loader_kw)
     val_loader = DataLoader(val_ds, batch_size=val_batch_size, shuffle=False, **val_loader_kw)
@@ -208,9 +219,10 @@ def main() -> None:
 
     print(
         f"Training {cfg['model']['backbone']} on {hw_profile.device_name} ({device}) | "
-        f"bs={batch_size} val_bs={val_batch_size} seg/b={seg_per_batch} "
-        f"lr={cfg['training']['lr']:.2e} prec={cfg['training'].get('precision', 'fp16')} "
-        f"cl={channels_last} compile={compile_model} workers={workers} | "
+        f"ram={hw_profile.system_ram_gb:.1f}GB bs={batch_size} val_bs={val_batch_size} "
+        f"seg/b={seg_per_batch} lr={cfg['training']['lr']:.2e} "
+        f"prec={cfg['training'].get('precision', 'fp16')} cl={channels_last} "
+        f"compile={compile_model} w={workers} val_w={val_workers} | "
         f"train={len(train_ds)} val={len(val_ds)} | run_dir={run_dir}"
     )
 
